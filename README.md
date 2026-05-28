@@ -23,7 +23,7 @@ The script runs lint, TypeScript, a production build, `npx convex deploy`, and `
 
 ## Convex dashboard env vars
 
-Set server-only model keys in Convex env, not in Vercel:
+Set Convex-side server keys in Convex env:
 
 ```text
 ANTHROPIC_API_KEY
@@ -31,6 +31,8 @@ OPENAI_API_KEY
 ```
 
 This project uses OpenAI embeddings (`text-embedding-3-large` at 1024 dimensions). Older planning notes may mention Voyage; do not configure Voyage unless the embedding implementation changes back.
+
+Note: the current `app/api/chat` route calls Anthropic from Next.js, so Vercel also needs `ANTHROPIC_API_KEY` until that model call is moved into a Convex action.
 
 Also set:
 
@@ -56,13 +58,14 @@ Set these in Vercel for Production, Preview, and Development as appropriate:
 NEXT_PUBLIC_CONVEX_URL
 NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
 CLERK_SECRET_KEY
+ANTHROPIC_API_KEY
 NEXT_PUBLIC_SITE_URL
 NEXT_PUBLIC_CONTACT_EMAIL
 NEXT_PUBLIC_LINKEDIN_URL
 NEXT_PUBLIC_CALENDAR_URL
 ```
 
-Do not put `ANTHROPIC_API_KEY` or `OPENAI_API_KEY` in Vercel for this app unless a Next.js route explicitly needs direct model access. The current production model and embedding work should run through Convex env where possible.
+Do not put `OPENAI_API_KEY` in Vercel for this app; embeddings run in Convex.
 
 ## Granting admin
 
