@@ -1,0 +1,1106 @@
+"use client";
+
+import { createParser, type EventSourceMessage } from "eventsource-parser";
+import { useUser } from "@clerk/nextjs";
+import { AnimatePresence, motion } from "framer-motion";
+import { Command, DatabaseZap, Mic, Send, Sparkles } from "lucide-react";
+import Link from "next/link";
+import {
+  FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { toast } from "sonner";
+import { useMutation, useQuery } from "convex/react";
+
+import { api } from "@/convex/_generated/api";
+import type { Doc, Id } from "@/convex/_generated/dataModel";
+import { Badge, badgeVariants } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
+import { useCitationHighlight } from "@/components/chat/citation-highlight-context";
+import { PendingWriteCard } from "@/components/chat/pending-write-card";
+import { useLiveRetrieval } from "@/components/chat/use-live-retrieval";
+import { useVoiceInput } from "@/components/chat/use-voice-input";
+import { cn } from "@/lib/utils";
+import { useSessionId } from "@/lib/use-session-id";
+
+type LocalMessage = {
+  id: string;
+  persistedId?: Id<"messages">;
+  role: "user" | "assistant";
+  content: string;
+  citations?: Citation[];
+  toolEvents?: ToolUseEvent[];
+  isStreaming?: boolean;
+  isPendingFirstToken?: boolean;
+  isError?: boolean;
+};
+
+type Citation = {
+  chunkId: Id<"chunks">;
+  ordinalInResponse: number;
+};
+
+type ToolUseEvent = {
+  id?: string;
+  name: string;
+  input: unknown;
+  result: unknown;
+  isError?: boolean;
+};
+
+type PrefillChatEvent = CustomEvent<{ prompt: string }>;
+
+type StreamPayload =
+  | {
+      text?: string;
+    }
+  | {
+      error?: string;
+    }
+  | {
+      id?: string;
+      name?: string;
+      input?: unknown;
+      result?: unknown;
+      isError?: boolean;
+    };
+
+const operatorSuggestedQueries = [
+  "Show me leads from the last 7 days",
+  "Find conversations mentioning Medicaid",
+  "Summarize this week's activity",
+  "What's in the knowledge base about voice agents",
+];
+
+const visitorSuggestedQueries = [
+  "What does Ben build for nonprofits?",
+  "Tell me about the Maya voice AI project.",
+  "How does this RAG demo work?",
+  "What would a first pilot with Ben look like?",
+];
+
+export function ChatConsole({ className }: { className?: string }) {
+  const sessionId = useSessionId();
+  const { user } = useUser();
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const lastAutoSubmittedVoiceRef = useRef("");
+  const wasListeningRef = useRef(false);
+  const [conversationId, setConversationId] = useState<Id<"conversations">>();
+  const [draft, setDraft] = useState("");
+  const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const isOperator = user?.publicMetadata?.role === "admin";
+  const voice = useVoiceInput();
+  const getOrCreateConversation = useMutation(api.chat.getOrCreateConversation);
+  const appendUserMessage = useMutation(api.chat.appendUserMessage);
+  const persistedMessages = useQuery(
+    api.chat.listMessages,
+    conversationId ? { conversationId } : "skip",
+  );
+  const pendingWrites = useQuery(
+    api.pendingWrites.listPendingWritesForConversation,
+    conversationId && isOperator ? { conversationId } : "skip",
+  );
+  const voiceComposerText = `${voice.transcript} ${voice.interimTranscript}`
+    .trim()
+    .replace(/\s+/g, " ");
+  const retrievalText = voice.isListening ? voiceComposerText : draft;
+  useLiveRetrieval(retrievalText, conversationId);
+
+  useEffect(() => {
+    const handlePrefill = (event: Event) => {
+      const { prompt } = (event as PrefillChatEvent).detail ?? {};
+
+      if (!prompt) {
+        return;
+      }
+
+      setDraft(prompt);
+
+      window.setTimeout(() => {
+        document
+          .getElementById("chat-showcase")
+          ?.querySelector("textarea")
+          ?.focus();
+      }, 100);
+    };
+
+    window.addEventListener("open-brain:prefill-chat", handlePrefill);
+
+    return () => {
+      window.removeEventListener("open-brain:prefill-chat", handlePrefill);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleShortcuts = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const isEditable =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+
+      if (event.key === "Escape" && voice.isListening) {
+        event.preventDefault();
+        voice.stop();
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen(true);
+        return;
+      }
+
+      if (!isEditable && event.key === "/") {
+        event.preventDefault();
+        composerRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleShortcuts);
+
+    return () => window.removeEventListener("keydown", handleShortcuts);
+  }, [voice]);
+
+  useEffect(() => {
+    if (!sessionId || conversationId) {
+      return;
+    }
+
+    void getOrCreateConversation({ sessionId })
+      .then(setConversationId)
+      .catch(() => {
+        toast.error("Unable to start a chat session.");
+      });
+  }, [conversationId, getOrCreateConversation, sessionId]);
+
+  const visibleMessages = useMemo(() => {
+    const persisted = persistedMessages ?? [];
+    const persistedIds = new Set(
+      persisted.map((message: Doc<"messages">) => message._id),
+    );
+    const persistedFingerprints = new Set(
+      persisted.map(
+        (message: Doc<"messages">) => `${message.role}:${message.content}`,
+      ),
+    );
+    const pending = localMessages.filter((message) => {
+      if (message.persistedId && persistedIds.has(message.persistedId)) {
+        return false;
+      }
+
+      if (
+        !message.isStreaming &&
+        persistedFingerprints.has(`${message.role}:${message.content}`)
+      ) {
+        return false;
+      }
+
+      if (
+        message.role === "assistant" &&
+        !message.isStreaming &&
+        persisted.some(
+          (persistedMessage: Doc<"messages">) =>
+            persistedMessage.role === "assistant" &&
+            persistedMessage.content === message.content,
+        )
+      ) {
+        return false;
+      }
+
+      return true;
+    });
+
+    return [
+      ...persisted.map((message: Doc<"messages">) => ({
+        id: message._id,
+        role: message.role,
+        content: message.content,
+        citations: message.citations,
+        toolEvents: [],
+      })),
+      ...pending,
+    ];
+  }, [localMessages, persistedMessages]);
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+
+    if (!viewport) {
+      return;
+    }
+
+    viewport.scrollTo({
+      top: viewport.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [visibleMessages]);
+
+  useEffect(() => {
+    if (!voice.isListening) {
+      return;
+    }
+
+    setDraft(voiceComposerText);
+  }, [voice.isListening, voiceComposerText]);
+
+  const sendMessage = useCallback(async (rawContent: string) => {
+    if (!conversationId || isSubmitting) {
+      return;
+    }
+
+    const content = rawContent.trim();
+
+    if (!content) {
+      return;
+    }
+
+    const userLocalId = crypto.randomUUID();
+    const assistantLocalId = crypto.randomUUID();
+    setDraft("");
+    setIsSubmitting(true);
+    setLocalMessages((messages) => [
+      ...messages,
+      {
+        id: userLocalId,
+        role: "user",
+        content,
+      },
+      {
+        id: assistantLocalId,
+        role: "assistant",
+        content: "",
+        isStreaming: true,
+        isPendingFirstToken: true,
+      },
+    ]);
+
+    try {
+      const persistedUserId = await appendUserMessage({
+        conversationId,
+        content,
+      });
+
+      setLocalMessages((messages) =>
+        messages.map((message) =>
+          message.id === userLocalId
+            ? { ...message, persistedId: persistedUserId }
+            : message,
+        ),
+      );
+
+      await streamAssistantResponse({
+        conversationId,
+        sessionId,
+        userMessage: content,
+        onDelta: (text) => {
+          setLocalMessages((messages) =>
+            messages.map((message) =>
+              message.id === assistantLocalId
+                ? {
+                    ...message,
+                    content: `${message.content}${text}`,
+                    isPendingFirstToken: false,
+                  }
+                : message,
+            ),
+          );
+        },
+        onToolUse: (toolEvent) => {
+          setLocalMessages((messages) =>
+            messages.map((message) =>
+              message.id === assistantLocalId
+                ? {
+                    ...message,
+                    toolEvents: [...(message.toolEvents ?? []), toolEvent],
+                    isPendingFirstToken: false,
+                  }
+                : message,
+            ),
+          );
+        },
+        onError: (message) => {
+          setLocalMessages((messages) =>
+            messages.map((localMessage) =>
+              localMessage.id === assistantLocalId
+                ? {
+                    ...localMessage,
+                    content: message,
+                    isError: true,
+                    isPendingFirstToken: false,
+                    isStreaming: false,
+                  }
+                : localMessage,
+            ),
+          );
+          toast.error(message);
+        },
+      });
+
+      setLocalMessages((messages) =>
+        messages.map((message) =>
+          message.id === assistantLocalId
+            ? {
+                ...message,
+                isStreaming: false,
+                isPendingFirstToken: false,
+              }
+            : message,
+        ),
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : "Unable to send message.";
+      setLocalMessages((messages) =>
+        messages.map((localMessage) =>
+          localMessage.id === assistantLocalId
+            ? {
+                ...localMessage,
+                content: message,
+                isError: true,
+                isPendingFirstToken: false,
+                isStreaming: false,
+              }
+            : localMessage,
+        ),
+      );
+      toast.error(message);
+    } finally {
+      setIsSubmitting(false);
+    }
+  }, [appendUserMessage, conversationId, isSubmitting, sessionId]);
+
+  useEffect(() => {
+    if (wasListeningRef.current && !voice.isListening) {
+      const content = voiceComposerText.trim();
+
+      if (
+        countWords(content) >= 4 &&
+        content !== lastAutoSubmittedVoiceRef.current
+      ) {
+        lastAutoSubmittedVoiceRef.current = content;
+        void sendMessage(content);
+      }
+    }
+
+    wasListeningRef.current = voice.isListening;
+  }, [sendMessage, voice.isListening, voiceComposerText]);
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void sendMessage(draft);
+  };
+
+  const handleMicClick = () => {
+    if (voice.isListening) {
+      voice.stop();
+      return;
+    }
+
+    lastAutoSubmittedVoiceRef.current = "";
+    voice.start();
+  };
+
+  const chooseQuestion = (question: string) => {
+    setDraft(question);
+    setPaletteOpen(false);
+    window.setTimeout(() => composerRef.current?.focus(), 50);
+  };
+
+  return (
+    <>
+      <Card
+        className={cn(
+          "flex h-[680px] min-h-0 flex-col border-border/80 shadow-none",
+          className,
+        )}
+      >
+      <CardHeader className="border-b">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <CardTitle>Portfolio chat</CardTitle>
+            <CardDescription>
+              Ask about Ben&apos;s AI automation work and nonprofit projects.
+            </CardDescription>
+          </div>
+          <Badge variant="secondary" className="gap-1.5">
+            <Sparkles className="size-3.5" />
+            RAG
+          </Badge>
+        </div>
+      </CardHeader>
+      <CardContent className="flex min-h-0 flex-1 flex-col p-0">
+        <ScrollArea className="min-h-0 flex-1">
+          <div ref={viewportRef} className="h-full overflow-y-auto">
+            <div className="space-y-4 p-4">
+              <AnimatePresence initial={false}>
+                {visibleMessages.length > 0 ? (
+                  visibleMessages.map((message) => (
+                    <MessageBubble key={message.id} message={message} />
+                  ))
+                ) : (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground"
+                  >
+                    <p className="font-medium text-foreground">
+                      Ask anything about Ben&apos;s work.
+                    </p>
+                    <p className="mt-1">
+                      Try &quot;What kinds of nonprofit automation projects has Ben
+                      built?&quot;
+                    </p>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
+        </ScrollArea>
+        {isOperator && pendingWrites && pendingWrites.length > 0 ? (
+          <div className="sticky bottom-[88px] z-10 border-t bg-background/95 p-3 backdrop-blur">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <p className="text-xs font-medium text-muted-foreground">
+                Pending confirmations
+              </p>
+              <Badge variant="secondary">{pendingWrites.length}</Badge>
+            </div>
+            <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+              <AnimatePresence initial={false}>
+                {pendingWrites.map((pendingWrite: Doc<"pendingWrites">) => (
+                  <motion.div
+                    key={pendingWrite._id}
+                    layout
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                  >
+                    <PendingWriteCard
+                      pendingWrite={pendingWrite}
+                      conversationId={conversationId!}
+                    />
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </div>
+          </div>
+        ) : null}
+        <form className="border-t p-3" onSubmit={handleSubmit}>
+          <div className="flex items-end gap-2">
+            <div className="min-w-0 flex-1 space-y-2">
+              {isOperator ? (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge className="border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900/60 dark:bg-purple-950/30 dark:text-purple-300">
+                      Operator mode
+                    </Badge>
+                    <span className="text-xs text-muted-foreground">
+                      Suggested queries
+                    </span>
+                  </div>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {operatorSuggestedQueries.map((query) => (
+                      <Button
+                        key={query}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11 shrink-0"
+                        onClick={() => setDraft(query)}
+                      >
+                        {query}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <Textarea
+                ref={composerRef}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    event.currentTarget.form?.requestSubmit();
+                  }
+                }}
+                placeholder={
+                  isOperator
+                    ? "Ask the assistant about leads, conversations, or your knowledge base..."
+                    : "Ask about Ben's work..."
+                }
+                className="max-h-36 min-h-12 resize-none"
+                disabled={!conversationId || isSubmitting}
+                aria-label="Chat composer"
+              />
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon"
+              className="min-h-11 min-w-11 shrink-0"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open quick-question palette"
+            >
+              <Command className="size-4" />
+            </Button>
+            {voice.isSupported ? (
+              <Button
+                type="button"
+                variant={voice.isListening ? "destructive" : "outline"}
+                size="icon"
+                className={cn(
+                  "relative min-h-11 min-w-11 shrink-0",
+                  voice.isListening && "text-destructive-foreground",
+                )}
+                onClick={handleMicClick}
+                aria-label={voice.isListening ? "Stop voice input" : "Start voice input"}
+              >
+                <Mic className="size-4" />
+                {voice.isListening ? <VoiceWaveform /> : null}
+              </Button>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="min-h-11 min-w-11 shrink-0"
+                      disabled
+                      aria-label="Voice input unavailable"
+                    >
+                      <Mic className="size-4" />
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent>Voice input requires Chrome/Edge.</TooltipContent>
+              </Tooltip>
+            )}
+            <Button
+              type="submit"
+              size="icon"
+              className="min-h-11 min-w-11 shrink-0"
+              disabled={!conversationId || isSubmitting || !draft.trim()}
+              aria-label="Send message"
+            >
+              <Send className="size-4" />
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+      </Card>
+      <QuickQuestionDialog
+        open={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        questions={isOperator ? operatorSuggestedQueries : visitorSuggestedQueries}
+        onChoose={chooseQuestion}
+      />
+    </>
+  );
+}
+
+function VoiceWaveform() {
+  return (
+    <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-red-500 shadow-sm shadow-red-500/40">
+      <span className="voice-wave-bar" />
+      <span className="voice-wave-bar [animation-delay:120ms]" />
+      <span className="voice-wave-bar [animation-delay:240ms]" />
+    </span>
+  );
+}
+
+function QuickQuestionDialog({
+  open,
+  onOpenChange,
+  questions,
+  onChoose,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  questions: string[];
+  onChoose: (question: string) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Quick questions</DialogTitle>
+          <DialogDescription>
+            Choose a starter prompt, then press Enter to send from the composer.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          {questions.map((question) => (
+            <button
+              key={question}
+              type="button"
+              className="min-h-11 w-full rounded-md border bg-background px-3 py-2 text-left text-sm hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              onClick={() => onChoose(question)}
+            >
+              {question}
+            </button>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function MessageBubble({
+  message,
+}: {
+  message: Pick<
+    LocalMessage,
+    "role" | "content" | "citations" | "isPendingFirstToken" | "isError"
+    | "toolEvents"
+  >;
+}) {
+  const isAssistant = message.role === "assistant";
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -8 }}
+      transition={{ duration: 0.18 }}
+      className={cn("flex", isAssistant ? "justify-start" : "justify-end")}
+    >
+      <div
+        className={cn(
+          "chat-prose max-w-[min(86%,65ch)] rounded-lg px-3 py-2 text-sm",
+          isAssistant
+            ? "border bg-card text-card-foreground"
+            : "bg-primary text-primary-foreground",
+          message.isError && "border-destructive text-destructive",
+        )}
+      >
+        {message.isPendingFirstToken ? (
+          <div className="w-56 space-y-2 py-1">
+            <Skeleton className="h-3 w-11/12" />
+            <Skeleton className="h-3 w-8/12" />
+          </div>
+        ) : isAssistant ? (
+          <div className="space-y-2">
+            {message.content ? (
+              <MarkdownMessage
+                content={message.content}
+                citations={message.citations ?? []}
+              />
+            ) : null}
+            {message.toolEvents?.map((toolEvent, index) => (
+              <ToolUseCard
+                key={toolEvent.id ?? `${toolEvent.name}-${index}`}
+                toolEvent={toolEvent}
+              />
+            ))}
+          </div>
+        ) : (
+          <p className="whitespace-pre-wrap">{message.content}</p>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
+function ToolUseCard({ toolEvent }: { toolEvent: ToolUseEvent }) {
+  return (
+    <details
+      className={cn(
+        "rounded-md border bg-muted/30 p-2 text-xs",
+        toolEvent.isError && "border-destructive/40 bg-destructive/5",
+      )}
+    >
+      <summary className="flex cursor-pointer list-none items-center gap-2 font-medium">
+        <DatabaseZap className="size-3.5 text-muted-foreground" />
+        <span>{toolLabel(toolEvent.name)}</span>
+        <span className="text-muted-foreground">
+          - {toolResultSummary(toolEvent.result)}
+        </span>
+      </summary>
+      <div className="mt-2 grid gap-2 md:grid-cols-2">
+        <JsonBlock label="Input" value={toolEvent.input} />
+        <JsonBlock label="Output" value={toolEvent.result} />
+      </div>
+    </details>
+  );
+}
+
+function JsonBlock({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div className="min-w-0 rounded-md border bg-background p-2">
+      <p className="mb-1 text-[11px] font-medium text-muted-foreground">
+        {label}
+      </p>
+      <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-4">
+        {JSON.stringify(value, null, 2)}
+      </pre>
+    </div>
+  );
+}
+
+function toolLabel(name: string) {
+  switch (name) {
+    case "find_leads":
+      return "Searched leads";
+    case "get_lead":
+      return "Loaded lead";
+    case "search_conversations":
+      return "Searched conversations";
+    case "summarize_lead_activity":
+      return "Summarized activity";
+    case "find_document_chunks":
+      return "Searched knowledge base";
+    case "capture_lead":
+      return "Captured lead";
+    default:
+      return name.replace(/_/g, " ");
+  }
+}
+
+function toolResultSummary(result: unknown) {
+  if (Array.isArray(result)) {
+    return `${result.length} result${result.length === 1 ? "" : "s"}`;
+  }
+
+  if (result && typeof result === "object") {
+    const source = result as Record<string, unknown>;
+
+    if (Array.isArray(source.messages)) {
+      return `${source.messages.length} message${source.messages.length === 1 ? "" : "s"}`;
+    }
+
+    if (Array.isArray(source.topInterests)) {
+      return `${source.topInterests.length} interest${source.topInterests.length === 1 ? "" : "s"}`;
+    }
+
+    if (source.ok === false) {
+      return "error";
+    }
+  }
+
+  return "completed";
+}
+
+function MarkdownMessage({
+  content,
+  citations,
+}: {
+  content: string;
+  citations: Citation[];
+}) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        a: ({ href, children }) => {
+          if (href?.startsWith("#citation-")) {
+            const citationNumber = Number(href.replace("#citation-", ""));
+            const citation = citations.find(
+              (item) => item.ordinalInResponse === citationNumber,
+            );
+
+            if (citation) {
+              return (
+                <CitationPopover
+                  citationNumber={citationNumber}
+                  chunkId={citation.chunkId}
+                />
+              );
+            }
+
+            return <span>{children}</span>;
+          }
+
+          return (
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium underline underline-offset-4"
+            >
+              {children}
+            </a>
+          );
+        },
+        p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+        ul: ({ children }) => (
+          <ul className="mb-2 list-disc space-y-1 pl-4 last:mb-0">
+            {children}
+          </ul>
+        ),
+        ol: ({ children }) => (
+          <ol className="mb-2 list-decimal space-y-1 pl-4 last:mb-0">
+            {children}
+          </ol>
+        ),
+        code: ({ children }) => (
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">
+            {children}
+          </code>
+        ),
+      }}
+    >
+      {linkCitations(content)}
+    </ReactMarkdown>
+  );
+}
+
+function CitationPopover({
+  citationNumber,
+  chunkId,
+}: {
+  citationNumber: number;
+  chunkId: Id<"chunks">;
+}) {
+  const { user } = useUser();
+  const { setHighlightedChunkId } = useCitationHighlight();
+  const [open, setOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
+  const chunk = useQuery(api.retrieval.chunkForCitation, { chunkId });
+  const isAdmin = user?.publicMetadata?.role === "admin";
+
+  const clearCloseTimer = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const showCitation = () => {
+    clearCloseTimer();
+    setOpen(true);
+    setHighlightedChunkId(chunkId);
+  };
+
+  const hideCitationSoon = () => {
+    clearCloseTimer();
+    closeTimerRef.current = window.setTimeout(() => {
+      setOpen(false);
+      setHighlightedChunkId((current) => (current === chunkId ? null : current));
+    }, 160);
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    setHighlightedChunkId(nextOpen ? chunkId : null);
+  };
+
+  return (
+    <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
+      <Popover open={open} onOpenChange={handleOpenChange}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className={cn(
+              badgeVariants({ variant: "outline" }),
+              "mx-0.5 inline-flex h-5 cursor-pointer px-1.5 text-[11px]",
+            )}
+            onMouseEnter={showCitation}
+            onMouseLeave={hideCitationSoon}
+            onFocus={showCitation}
+            onBlur={hideCitationSoon}
+          >
+            [{citationNumber}]
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          className="w-96"
+          onMouseEnter={showCitation}
+          onMouseLeave={hideCitationSoon}
+        >
+          {chunk ? (
+            <div className="space-y-3">
+              <div>
+                <p className="font-semibold">{chunk.documentTitle}</p>
+                <p className="font-mono text-xs text-muted-foreground">
+                  Chunk {chunk.ordinal}
+                </p>
+              </div>
+              <ScrollArea className="max-h-56 rounded-md border bg-muted/25 p-3">
+                <p className="whitespace-pre-wrap text-xs leading-5">
+                  {chunk.text}
+                </p>
+              </ScrollArea>
+              {isAdmin ? (
+                <Button asChild size="sm" variant="outline" className="w-full">
+                  <Link href={`/admin/documents/${chunk.documentId}`}>
+                    View source document
+                  </Link>
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => setSheetOpen(true)}
+                >
+                  View source document
+                </Button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-24 w-full" />
+            </div>
+          )}
+        </PopoverContent>
+      </Popover>
+
+      <SheetContent>
+        <SheetHeader>
+          <SheetTitle>{chunk?.documentTitle ?? "Source chunk"}</SheetTitle>
+          <SheetDescription>
+            Read-only citation excerpt from chunk {chunk?.ordinal ?? citationNumber}.
+          </SheetDescription>
+        </SheetHeader>
+        <ScrollArea className="mx-4 min-h-0 flex-1 rounded-md border bg-muted/20 p-4">
+          <p className="whitespace-pre-wrap text-sm leading-6">
+            {chunk?.text ?? "Loading citation text..."}
+          </p>
+        </ScrollArea>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function linkCitations(content: string) {
+  return content.replace(/\[(\d+)\]/g, "[[$1]](#citation-$1)");
+}
+
+async function streamAssistantResponse({
+  conversationId,
+  sessionId,
+  userMessage,
+  onDelta,
+  onToolUse,
+  onError,
+}: {
+  conversationId: Id<"conversations">;
+  sessionId: string | null;
+  userMessage: string;
+  onDelta: (text: string) => void;
+  onToolUse: (toolEvent: ToolUseEvent) => void;
+  onError: (message: string) => void;
+}) {
+  const response = await fetch("/api/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      conversationId,
+      sessionId,
+      userMessage,
+    }),
+  });
+
+  if (!response.ok || !response.body) {
+    throw new Error(`Chat request failed with status ${response.status}.`);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const parser = createParser({
+    onEvent: (event: EventSourceMessage) => {
+      const payload = parseStreamPayload(event.data);
+
+      if (event.event === "delta" && "text" in payload && payload.text) {
+        onDelta(payload.text);
+      }
+
+      if (event.event === "error" && "error" in payload && payload.error) {
+        onError(payload.error);
+      }
+
+      if (
+        event.event === "tool_use" &&
+        "name" in payload &&
+        typeof payload.name === "string"
+      ) {
+        onToolUse({
+          id: "id" in payload ? payload.id : undefined,
+          name: payload.name,
+          input: "input" in payload ? payload.input : undefined,
+          result: "result" in payload ? payload.result : undefined,
+          isError:
+            "isError" in payload && typeof payload.isError === "boolean"
+              ? payload.isError
+              : undefined,
+        });
+      }
+    },
+  });
+
+  while (true) {
+    const { value, done } = await reader.read();
+
+    if (done) {
+      break;
+    }
+
+    parser.feed(decoder.decode(value, { stream: true }));
+  }
+
+  parser.reset({ consume: true });
+}
+
+function parseStreamPayload(data: string): StreamPayload {
+  try {
+    return JSON.parse(data) as StreamPayload;
+  } catch {
+    return {};
+  }
+}
+
+function countWords(text: string) {
+  return text.trim().split(/\s+/).filter(Boolean).length;
+}
