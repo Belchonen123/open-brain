@@ -22,7 +22,7 @@ export function parseFeed(xml: string, fallbackUrl: string): ParsedFeedItem[] {
     : /<item\b[\s\S]*?<\/item>/gi;
 
   for (const block of stripped.match(itemRegex) ?? []) {
-    const title = decode(stripTags(pick(block, "title") ?? ""));
+    const title = stripTags(decode(pick(block, "title") ?? ""));
     const linkRaw = isAtom
       ? (pickAttr(block, "link", "href") ?? pick(block, "link"))
       : pick(block, "link");
@@ -35,8 +35,8 @@ export function parseFeed(xml: string, fallbackUrl: string): ParsedFeedItem[] {
       "";
     const guid = (guidRaw || `${title}|${link}`).trim();
 
-    const summary = decode(
-      stripTags(
+    const summary = stripTags(
+      decode(
         pick(block, "summary") ??
           pick(block, "description") ??
           pick(block, "content:encoded") ??
@@ -44,7 +44,7 @@ export function parseFeed(xml: string, fallbackUrl: string): ParsedFeedItem[] {
           "",
       ),
     );
-    const author = decode(stripTags(pick(block, "author") ?? pick(block, "dc:creator") ?? ""));
+    const author = stripTags(decode(pick(block, "author") ?? pick(block, "dc:creator") ?? ""));
     const published =
       pick(block, "pubDate") ??
       pick(block, "published") ??
@@ -87,7 +87,12 @@ function pickAttr(block: string, tag: string, attr: string): string | undefined 
 function stripTags(input: string): string {
   if (!input) return "";
   const noCdata = input.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1");
-  return noCdata.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const noTags = noCdata.replace(/<[^>]+>/g, " ");
+  // Decode any entities that survived the first pass (some feeds double-escape).
+  const decoded = decode(noTags);
+  // Strip again in case decoding revealed more tags (Reddit/Substack do this).
+  const noTags2 = decoded.replace(/<[^>]+>/g, " ");
+  return noTags2.replace(/\s+/g, " ").trim();
 }
 
 function decode(input: string): string {

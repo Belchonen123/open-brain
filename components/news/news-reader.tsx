@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { ExternalLink, Newspaper, RefreshCcw } from "lucide-react";
+import { ChevronDown, ExternalLink, Newspaper, RefreshCcw } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { api } from "@/convex/_generated/api";
@@ -15,6 +15,14 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
@@ -116,67 +124,80 @@ export function NewsReader({ className }: { className?: string }) {
             </Badge>
           )}
         </div>
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search title, snippet, or author"
-            className="max-w-md"
+            className="max-w-xs flex-1"
           />
-          <div className="flex flex-wrap gap-1.5">
-            <FilterChip
-              active={priority === "all"}
-              onClick={() => setPriority("all")}
-            >
-              All tiers
-            </FilterChip>
-            {(["P0", "P1", "P2", "P3", "P4"] as const).map((tier) => (
-              <FilterChip
-                key={tier}
-                active={priority === tier}
-                onClick={() => setPriority(tier)}
-              >
-                {tier} · {PRIORITY_LABEL[tier]}
-              </FilterChip>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <FilterChip
-              active={category === "all"}
-              onClick={() => setCategory("all")}
-            >
-              All categories
-            </FilterChip>
-            {CATEGORY_ORDER.map((cat) => (
-              <FilterChip
-                key={cat}
-                active={category === cat}
-                onClick={() => setCategory(cat)}
-              >
-                {CATEGORY_LABEL[cat]}
-              </FilterChip>
-            ))}
-          </div>
+          <FilterDropdown
+            label="Tier"
+            value={priority}
+            displayValue={priority === "all" ? "All tiers" : priority}
+            options={[
+              { value: "all", label: "All tiers" },
+              ...(["P0", "P1", "P2", "P3", "P4"] as const).map((tier) => ({
+                value: tier,
+                label: `${tier} · ${PRIORITY_LABEL[tier]}`,
+              })),
+            ]}
+            onChange={setPriority}
+          />
+          <FilterDropdown
+            label="Category"
+            value={category}
+            displayValue={
+              category === "all" ? "All categories" : CATEGORY_LABEL[category] ?? category
+            }
+            options={[
+              { value: "all", label: "All categories" },
+              ...CATEGORY_ORDER.map((cat) => ({
+                value: cat,
+                label: CATEGORY_LABEL[cat],
+              })),
+            ]}
+            onChange={setCategory}
+          />
           {sources && sources.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              <FilterChip
-                active={sourceSlug === "all"}
-                onClick={() => setSourceSlug("all")}
-              >
-                Any source
-              </FilterChip>
-              {(sources as FeedSource[])
-                .filter((source) => category === "all" || source.category === category)
-                .map((source) => (
-                  <FilterChip
-                    key={source.slug}
-                    active={sourceSlug === source.slug}
-                    onClick={() => setSourceSlug(source.slug)}
-                  >
-                    {source.name}
-                  </FilterChip>
-                ))}
-            </div>
+            <FilterDropdown
+              label="Source"
+              value={sourceSlug}
+              displayValue={
+                sourceSlug === "all"
+                  ? "Any source"
+                  : (sources as FeedSource[]).find((s) => s.slug === sourceSlug)?.name ??
+                    sourceSlug
+              }
+              options={[
+                { value: "all", label: "Any source" },
+                ...(sources as FeedSource[])
+                  .filter(
+                    (source) => category === "all" || source.category === category,
+                  )
+                  .map((source) => ({
+                    value: source.slug,
+                    label: source.name,
+                  })),
+              ]}
+              onChange={setSourceSlug}
+            />
+          ) : null}
+          {(priority !== "all" || category !== "all" || sourceSlug !== "all" || search) ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-8"
+              onClick={() => {
+                setPriority("all");
+                setCategory("all");
+                setSourceSlug("all");
+                setSearch("");
+              }}
+            >
+              Clear
+            </Button>
           ) : null}
         </div>
       </CardHeader>
@@ -252,24 +273,48 @@ export function NewsReader({ className }: { className?: string }) {
   );
 }
 
-function FilterChip({
-  active,
-  onClick,
-  children,
+function FilterDropdown({
+  label,
+  value,
+  displayValue,
+  options,
+  onChange,
 }: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
+  label: string;
+  value: string;
+  displayValue: string;
+  options: { value: string; label: string }[];
+  onChange: (next: string) => void;
 }) {
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant={active ? "default" : "outline"}
-      className="h-7 px-2.5 text-xs"
-      onClick={onClick}
-    >
-      {children}
-    </Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 gap-1.5 text-xs"
+        >
+          <span className="text-muted-foreground">{label}:</span>
+          <span className="font-medium">{displayValue}</span>
+          <ChevronDown className="size-3.5" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
+        <DropdownMenuLabel>{label}</DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {options.map((option) => (
+          <DropdownMenuCheckboxItem
+            key={option.value}
+            checked={value === option.value}
+            onCheckedChange={(checked) => {
+              if (checked) onChange(option.value);
+            }}
+          >
+            {option.label}
+          </DropdownMenuCheckboxItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
