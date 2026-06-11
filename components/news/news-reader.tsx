@@ -24,28 +24,49 @@ type FeedSource = Doc<"feedSources">;
 
 const CATEGORY_ORDER = [
   "vendor",
+  "sdk",
   "research",
-  "tech-news",
   "newsletter",
+  "tech-news",
+  "enterprise",
   "aggregator",
   "youtube",
-  "enterprise",
+  "docs",
 ] as const;
 
 const CATEGORY_LABEL: Record<string, string> = {
   vendor: "Labs",
+  sdk: "Builder updates",
   research: "Research",
+  newsletter: "Practitioner",
   "tech-news": "Tech news",
-  newsletter: "Newsletters",
+  enterprise: "Platform",
   aggregator: "Community",
   youtube: "Video",
-  enterprise: "Enterprise",
+  docs: "Docs",
+};
+
+const PRIORITY_LABEL: Record<string, string> = {
+  P0: "Canonical",
+  P1: "Builder / research",
+  P2: "Practitioner",
+  P3: "Community",
+  P4: "Supplemental",
+};
+
+const PRIORITY_BADGE: Record<string, string> = {
+  P0: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-300",
+  P1: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900/60 dark:bg-blue-950/30 dark:text-blue-300",
+  P2: "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900/60 dark:bg-violet-950/30 dark:text-violet-300",
+  P3: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300",
+  P4: "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-800 dark:bg-slate-950/40 dark:text-slate-300",
 };
 
 export function NewsReader({ className }: { className?: string }) {
   const items = useQuery(api.feed.listRecentItems, { limit: 80 });
   const sources = useQuery(api.feed.listSources);
   const [category, setCategory] = useState<string>("all");
+  const [priority, setPriority] = useState<string>("all");
   const [sourceSlug, setSourceSlug] = useState<string>("all");
   const [search, setSearch] = useState("");
 
@@ -61,6 +82,10 @@ export function NewsReader({ className }: { className?: string }) {
     return all.filter((item) => {
       if (category !== "all" && item.category !== category) return false;
       if (sourceSlug !== "all" && item.sourceSlug !== sourceSlug) return false;
+      if (priority !== "all") {
+        const sourcePriority = sourcesBySlug.get(item.sourceSlug)?.priority;
+        if (sourcePriority !== priority) return false;
+      }
       if (!needle) return true;
       return (
         item.title.toLowerCase().includes(needle) ||
@@ -68,7 +93,7 @@ export function NewsReader({ className }: { className?: string }) {
         (item.author ?? "").toLowerCase().includes(needle)
       );
     });
-  }, [items, category, sourceSlug, search]);
+  }, [items, category, priority, sourceSlug, search, sourcesBySlug]);
 
   return (
     <Card className={cn("border-border/80 shadow-none", className)}>
@@ -100,10 +125,27 @@ export function NewsReader({ className }: { className?: string }) {
           />
           <div className="flex flex-wrap gap-1.5">
             <FilterChip
+              active={priority === "all"}
+              onClick={() => setPriority("all")}
+            >
+              All tiers
+            </FilterChip>
+            {(["P0", "P1", "P2", "P3", "P4"] as const).map((tier) => (
+              <FilterChip
+                key={tier}
+                active={priority === tier}
+                onClick={() => setPriority(tier)}
+              >
+                {tier} · {PRIORITY_LABEL[tier]}
+              </FilterChip>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <FilterChip
               active={category === "all"}
               onClick={() => setCategory("all")}
             >
-              All
+              All categories
             </FilterChip>
             {CATEGORY_ORDER.map((cat) => (
               <FilterChip
@@ -160,6 +202,14 @@ export function NewsReader({ className }: { className?: string }) {
                   className="rounded-md border bg-card p-3 transition-colors hover:bg-muted/40"
                 >
                   <div className="mb-1 flex flex-wrap items-center gap-2">
+                    {source?.priority ? (
+                      <Badge
+                        variant="outline"
+                        className={cn("font-mono", PRIORITY_BADGE[source.priority])}
+                      >
+                        {source.priority}
+                      </Badge>
+                    ) : null}
                     <Badge variant="outline">
                       {source?.name ?? item.sourceSlug}
                     </Badge>

@@ -26,6 +26,8 @@ const categoryValidator = v.union(
   v.literal("aggregator"),
   v.literal("youtube"),
   v.literal("enterprise"),
+  v.literal("sdk"),
+  v.literal("docs"),
 );
 
 export const listSources = query({
@@ -117,6 +119,7 @@ export const seedSources = mutation({
           feedUrl: seed.feedUrl,
           siteUrl: seed.siteUrl,
           category: seed.category,
+          priority: seed.priority,
           mirrorToRag: seed.mirrorToRag,
           notes: seed.notes,
         });
@@ -128,6 +131,7 @@ export const seedSources = mutation({
           feedUrl: seed.feedUrl,
           siteUrl: seed.siteUrl,
           category: seed.category,
+          priority: seed.priority,
           enabled: true,
           mirrorToRag: seed.mirrorToRag,
           notes: seed.notes,

@@ -223,6 +223,17 @@ export default defineSchema({
       v.literal("aggregator"),
       v.literal("youtube"),
       v.literal("enterprise"),
+      v.literal("sdk"),
+      v.literal("docs"),
+    ),
+    priority: v.optional(
+      v.union(
+        v.literal("P0"),
+        v.literal("P1"),
+        v.literal("P2"),
+        v.literal("P3"),
+        v.literal("P4"),
+      ),
     ),
     enabled: v.boolean(),
     mirrorToRag: v.boolean(),
@@ -236,7 +247,8 @@ export default defineSchema({
   })
     .index("by_slug", ["slug"])
     .index("by_category", ["category"])
-    .index("by_enabled", ["enabled"]),
+    .index("by_enabled", ["enabled"])
+    .index("by_priority", ["priority"]),
 
   feedItems: defineTable({
     sourceId: v.id("feedSources"),
