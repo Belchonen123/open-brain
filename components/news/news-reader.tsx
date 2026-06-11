@@ -71,7 +71,8 @@ const PRIORITY_BADGE: Record<string, string> = {
 };
 
 export function NewsReader({ className }: { className?: string }) {
-  const items = useQuery(api.feed.listRecentItems, { limit: 80 });
+  const [sort, setSort] = useState<"authority" | "recent">("authority");
+  const items = useQuery(api.feed.listRecentItems, { limit: 120, sort });
   const sources = useQuery(api.feed.listSources);
   const [category, setCategory] = useState<string>("all");
   const [priority, setPriority] = useState<string>("all");
@@ -130,6 +131,16 @@ export function NewsReader({ className }: { className?: string }) {
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search title, snippet, or author"
             className="max-w-xs flex-1"
+          />
+          <FilterDropdown
+            label="Sort"
+            value={sort}
+            displayValue={sort === "authority" ? "Authority + recency" : "Newest first"}
+            options={[
+              { value: "authority", label: "Authority + recency" },
+              { value: "recent", label: "Newest first" },
+            ]}
+            onChange={(next) => setSort(next as "authority" | "recent")}
           />
           <FilterDropdown
             label="Tier"

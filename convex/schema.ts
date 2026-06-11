@@ -237,6 +237,13 @@ export default defineSchema({
     ),
     enabled: v.boolean(),
     mirrorToRag: v.boolean(),
+    parseStrategy: v.optional(
+      v.union(
+        v.literal("rss"),
+        v.literal("html-anthropic"),
+        v.literal("html-meta"),
+      ),
+    ),
     notes: v.optional(v.string()),
     lastFetchedAt: v.optional(v.number()),
     lastFetchStatus: v.optional(
@@ -263,11 +270,16 @@ export default defineSchema({
     publishedAt: v.number(),
     fetchedAt: v.number(),
     documentId: v.optional(v.id("documents")),
+    normKey: v.optional(v.string()),
+    canonicalItemId: v.optional(v.id("feedItems")),
+    priorityRank: v.optional(v.number()),
   })
     .index("by_source", ["sourceId"])
     .index("by_guid", ["guid"])
     .index("by_publishedAt", ["publishedAt"])
     .index("by_category", ["category"])
+    .index("by_normKey", ["normKey"])
+    .index("by_canonical", ["canonicalItemId"])
     .searchIndex("by_text", {
       searchField: "title",
       filterFields: ["category", "sourceSlug"],

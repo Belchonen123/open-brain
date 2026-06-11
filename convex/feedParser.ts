@@ -12,6 +12,63 @@ export type ParsedFeedItem = {
   publishedAt: number;
 };
 
+// Authority weight per the strategy doc: P0 wins over P1 wins over ...
+export const PRIORITY_RANK: Record<string, number> = {
+  P0: 5,
+  P1: 4,
+  P2: 3,
+  P3: 2,
+  P4: 1,
+};
+
+const TRACKING_PARAMS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_term",
+  "utm_content",
+  "ref",
+  "ref_source",
+  "fbclid",
+  "gclid",
+  "mc_cid",
+  "mc_eid",
+];
+
+// Strip tracking params, lowercase host, drop fragment.
+export function canonicalizeLink(link: string): string {
+  try {
+    const url = new URL(link);
+    for (const param of TRACKING_PARAMS) url.searchParams.delete(param);
+    url.hash = "";
+    url.hostname = url.hostname.toLowerCase();
+    return url.toString();
+  } catch {
+    return link.trim();
+  }
+}
+
+// Build a fuzzy key for "same story" detection across sources. Prefers the
+// canonical link if recognisable, otherwise falls back to a normalised title.
+export function buildNormKey(title: string, link: string): string {
+  const url = canonicalizeLink(link);
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname && parsed.hostname !== "news.ycombinator.com") {
+      const path = parsed.pathname.replace(/\/+$/, "").toLowerCase();
+      if (path.length > 4) return `${parsed.hostname}${path}`;
+    }
+  } catch {
+    /* ignore */
+  }
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .replace(/\s+/g, " ")
+    .slice(0, 160);
+}
+
 export function parseFeed(xml: string, fallbackUrl: string): ParsedFeedItem[] {
   const stripped = xml.replace(/<!--[\s\S]*?-->/g, "");
   const isAtom = /<feed[\s>]/i.test(stripped) && /xmlns="http:\/\/www\.w3\.org\/2005\/Atom"/i.test(stripped);
@@ -119,4 +176,73 @@ function truncate(input: string, max: number) {
 function toEpoch(value: string): number {
   const parsed = Date.parse(value.trim());
   return Number.isFinite(parsed) ? parsed : Date.now();
+}
+
+// ── HTML fallback parsers ─────────────────────────────────────────────────
+// These scrape the rendered listing page for sources that don't expose RSS.
+// Heuristic, narrow, and explicit per source — small breakage radius.
+
+export function parseAnthropicHtml(
+  html: string,
+  baseUrl: string,
+): ParsedFeedItem[] {
+  const stripped = html.replace(/<!--[\s\S]*?-->/g, "");
+  const linkRegex =
+    /<a[^>]*href="(\/news\/[^"#?]+|\/engineering\/[^"#?]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const seen = new Set<string>();
+  const items: ParsedFeedItem[] = [];
+
+  for (const match of stripped.matchAll(linkRegex)) {
+    const path = match[1];
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const inner = match[2];
+    const title = stripTagsForHtml(decode(inner));
+    if (!title || title.length < 6) continue;
+    const link = new URL(path, baseUrl).toString();
+    items.push({
+      guid: link,
+      title: title.slice(0, 300),
+      link,
+      publishedAt: Date.now(),
+    });
+    if (items.length >= 30) break;
+  }
+  return items;
+}
+
+export function parseMetaAiHtml(
+  html: string,
+  baseUrl: string,
+): ParsedFeedItem[] {
+  const stripped = html.replace(/<!--[\s\S]*?-->/g, "");
+  const linkRegex =
+    /<a[^>]*href="(\/blog\/[a-z0-9][^"#?]*)"[^>]*>([\s\S]*?)<\/a>/gi;
+  const seen = new Set<string>();
+  const items: ParsedFeedItem[] = [];
+
+  for (const match of stripped.matchAll(linkRegex)) {
+    const path = match[1];
+    if (seen.has(path)) continue;
+    seen.add(path);
+    const inner = match[2];
+    const title = stripTagsForHtml(decode(inner));
+    if (!title || title.length < 6) continue;
+    const link = new URL(path, baseUrl).toString();
+    items.push({
+      guid: link,
+      title: title.slice(0, 300),
+      link,
+      publishedAt: Date.now(),
+    });
+    if (items.length >= 30) break;
+  }
+  return items;
+}
+
+function stripTagsForHtml(input: string): string {
+  return input
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }

@@ -11,6 +11,8 @@ export type FeedCategory =
 
 export type FeedPriority = "P0" | "P1" | "P2" | "P3" | "P4";
 
+export type ParseStrategy = "rss" | "html-anthropic" | "html-meta";
+
 export type SeedFeedSource = {
   slug: string;
   name: string;
@@ -19,6 +21,7 @@ export type SeedFeedSource = {
   category: FeedCategory;
   priority: FeedPriority;
   mirrorToRag: boolean;
+  parseStrategy?: ParseStrategy;
   notes?: string;
 };
 
@@ -45,24 +48,26 @@ export const SEED_FEED_SOURCES: SeedFeedSource[] = [
   {
     slug: "anthropic-news",
     name: "Anthropic Newsroom",
-    feedUrl: "https://www.anthropic.com/news/rss.xml",
+    feedUrl: "https://www.anthropic.com/news",
     siteUrl: "https://www.anthropic.com/news",
     category: "vendor",
     priority: "P0",
     mirrorToRag: true,
+    parseStrategy: "html-anthropic",
     notes:
-      "RSS endpoint inferred (no on-page link confirmed). Validate; fall back to HTML extraction if it 404s.",
+      "No official RSS endpoint exists; scraping the listing page directly. Re-check periodically.",
   },
   {
     slug: "anthropic-engineering",
     name: "Anthropic Engineering",
-    feedUrl: "https://www.anthropic.com/engineering/rss.xml",
+    feedUrl: "https://www.anthropic.com/engineering",
     siteUrl: "https://www.anthropic.com/engineering",
     category: "vendor",
     priority: "P0",
     mirrorToRag: true,
+    parseStrategy: "html-anthropic",
     notes:
-      "Likely-official endpoint, not confirmed on page. HTML fallback recommended if invalid.",
+      "No official RSS endpoint exists; scraping the listing page directly.",
   },
   {
     slug: "google-blog",
@@ -96,11 +101,13 @@ export const SEED_FEED_SOURCES: SeedFeedSource[] = [
   {
     slug: "meta-ai",
     name: "Meta AI",
-    feedUrl: "https://ai.meta.com/blog/rss/",
+    feedUrl: "https://ai.meta.com/blog/",
     siteUrl: "https://ai.meta.com/blog",
     category: "vendor",
     priority: "P0",
     mirrorToRag: true,
+    parseStrategy: "html-meta",
+    notes: "Meta deprecated their RSS feed; scraping the listing page.",
   },
   {
     slug: "aws-ml",

@@ -10,7 +10,14 @@ import {
 } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { requireAdmin } from "./lib/auth";
-import { parseFeed } from "./feedParser";
+import {
+  PRIORITY_RANK,
+  buildNormKey,
+  canonicalizeLink,
+  parseAnthropicHtml,
+  parseFeed,
+  parseMetaAiHtml,
+} from "./feedParser";
 import { SEED_FEED_SOURCES } from "./feedSourcesSeed";
 
 const USER_AGENT =
@@ -42,6 +49,10 @@ export const listRecentItems = query({
     limit: v.optional(v.number()),
     category: v.optional(v.string()),
     sourceSlug: v.optional(v.string()),
+    sort: v.optional(
+      v.union(v.literal("authority"), v.literal("recent")),
+    ),
+    includeRelated: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const limit = Math.min(Math.max(args.limit ?? 50, 1), 200);
@@ -52,11 +63,33 @@ export const listRecentItems = query({
         .withIndex("by_category", (idx) => idx.eq("category", args.category!))
         .order("desc");
     }
-    const items = await q.take(limit * 2);
-    const filtered = args.sourceSlug
-      ? items.filter((item) => item.sourceSlug === args.sourceSlug)
-      : items;
-    return filtered.slice(0, limit);
+    const items = await q.take(limit * 4);
+    const filtered = items.filter((item) => {
+      if (args.sourceSlug && item.sourceSlug !== args.sourceSlug) return false;
+      if (!args.includeRelated && item.canonicalItemId) return false;
+      return true;
+    });
+    const sort = args.sort ?? "authority";
+    const sorted = filtered.sort((a, b) => {
+      if (sort === "authority") {
+        const rank = (b.priorityRank ?? 0) - (a.priorityRank ?? 0);
+        if (rank !== 0) return rank;
+      }
+      return b.publishedAt - a.publishedAt;
+    });
+    return sorted.slice(0, limit);
+  },
+});
+
+export const listRelatedItems = query({
+  args: { canonicalItemId: v.id("feedItems") },
+  handler: async (ctx, args) => {
+    return await ctx.db
+      .query("feedItems")
+      .withIndex("by_canonical", (idx) =>
+        idx.eq("canonicalItemId", args.canonicalItemId),
+      )
+      .collect();
   },
 });
 
@@ -120,6 +153,7 @@ export const seedSources = mutation({
           siteUrl: seed.siteUrl,
           category: seed.category,
           priority: seed.priority,
+          parseStrategy: seed.parseStrategy,
           mirrorToRag: seed.mirrorToRag,
           notes: seed.notes,
         });
@@ -132,6 +166,7 @@ export const seedSources = mutation({
           siteUrl: seed.siteUrl,
           category: seed.category,
           priority: seed.priority,
+          parseStrategy: seed.parseStrategy,
           enabled: true,
           mirrorToRag: seed.mirrorToRag,
           notes: seed.notes,
@@ -176,6 +211,59 @@ export const _listEnabledSources = internalQuery({
   },
 });
 
+export const _listEnabledSourcesByPriority = internalQuery({
+  args: {
+    priority: v.union(
+      v.literal("P0"),
+      v.literal("P1"),
+      v.literal("P2"),
+      v.literal("P3"),
+      v.literal("P4"),
+    ),
+  },
+  handler: async (ctx, args) => {
+    return (
+      await ctx.db
+        .query("feedSources")
+        .withIndex("by_priority", (idx) => idx.eq("priority", args.priority))
+        .collect()
+    ).filter((source) => source.enabled);
+  },
+});
+
+export const fetchTier = internalAction({
+  args: {
+    priority: v.union(
+      v.literal("P0"),
+      v.literal("P1"),
+      v.literal("P2"),
+      v.literal("P3"),
+      v.literal("P4"),
+    ),
+  },
+  handler: async (ctx, args): Promise<{ ok: number; failed: number; total: number }> => {
+    const sources = await ctx.runQuery(
+      internal.feed._listEnabledSourcesByPriority,
+      { priority: args.priority },
+    );
+    let ok = 0;
+    let failed = 0;
+    for (const source of sources) {
+      try {
+        await ctx.runAction(internal.feed.fetchSource, { sourceId: source._id });
+        ok += 1;
+      } catch (error) {
+        failed += 1;
+        console.warn(
+          `feed.fetchTier(${args.priority}) ${source.slug} failed:`,
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+    return { ok, failed, total: sources.length };
+  },
+});
+
 export const triggerFetchAll: ReturnType<typeof action> = action({
   args: {},
   handler: async (ctx) => {
@@ -202,6 +290,7 @@ export const _seedSourcesInternal = internalMutation({
           siteUrl: seed.siteUrl,
           category: seed.category,
           priority: seed.priority,
+          parseStrategy: seed.parseStrategy,
           mirrorToRag: seed.mirrorToRag,
           notes: seed.notes,
         });
@@ -214,6 +303,7 @@ export const _seedSourcesInternal = internalMutation({
           siteUrl: seed.siteUrl,
           category: seed.category,
           priority: seed.priority,
+          parseStrategy: seed.parseStrategy,
           enabled: true,
           mirrorToRag: seed.mirrorToRag,
           notes: seed.notes,
@@ -241,31 +331,44 @@ export const fetchSource = internalAction({
     if (!source) throw new ConvexError("Feed source not found.");
 
     try {
+      const strategy = source.parseStrategy ?? "rss";
+      const accept =
+        strategy === "rss"
+          ? "application/atom+xml, application/rss+xml, application/xml, text/xml"
+          : "text/html,application/xhtml+xml";
       const response = await fetch(source.feedUrl, {
-        headers: {
-          "User-Agent": USER_AGENT,
-          Accept: "application/atom+xml, application/rss+xml, application/xml, text/xml",
-        },
+        headers: { "User-Agent": USER_AGENT, Accept: accept },
       });
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
-      const xml = await response.text();
-      const items = parseFeed(xml, source.feedUrl).slice(0, MAX_ITEMS_PER_FETCH);
+      const body = await response.text();
+      const parsed =
+        strategy === "html-anthropic"
+          ? parseAnthropicHtml(body, source.feedUrl)
+          : strategy === "html-meta"
+          ? parseMetaAiHtml(body, source.feedUrl)
+          : parseFeed(body, source.feedUrl);
+      const items = parsed.slice(0, MAX_ITEMS_PER_FETCH);
 
+      const priorityRank = source.priority ? PRIORITY_RANK[source.priority] ?? 0 : 0;
       let inserted = 0;
       for (const item of items) {
+        const canonicalLink = canonicalizeLink(item.link);
+        const normKey = buildNormKey(item.title, item.link);
         const result = await ctx.runMutation(internal.feed._upsertItem, {
           sourceId: source._id,
           sourceSlug: source.slug,
           category: source.category,
           guid: item.guid,
           title: item.title,
-          link: item.link,
+          link: canonicalLink,
           summary: item.summary,
           contentSnippet: item.contentSnippet,
           author: item.author,
           publishedAt: item.publishedAt,
+          normKey,
+          priorityRank,
         });
         if (result.inserted) inserted += 1;
       }
@@ -303,6 +406,8 @@ export const _getSource = internalQuery({
   },
 });
 
+const DEDUPE_WINDOW_MS = 72 * 60 * 60 * 1000;
+
 export const _upsertItem = internalMutation({
   args: {
     sourceId: v.id("feedSources"),
@@ -315,6 +420,8 @@ export const _upsertItem = internalMutation({
     contentSnippet: v.optional(v.string()),
     author: v.optional(v.string()),
     publishedAt: v.number(),
+    normKey: v.optional(v.string()),
+    priorityRank: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const existing = await ctx.db
@@ -332,9 +439,58 @@ export const _upsertItem = internalMutation({
         author: args.author,
         publishedAt: args.publishedAt,
         fetchedAt: now,
+        normKey: args.normKey,
+        priorityRank: args.priorityRank,
       });
       return { inserted: false, itemId: existing._id };
     }
+
+    // Tier-weighted dedupe: find recent items sharing the normKey.
+    let canonicalItemId: Id<"feedItems"> | undefined = undefined;
+    if (args.normKey) {
+      const cutoff = now - DEDUPE_WINDOW_MS;
+      const recentMatches = await ctx.db
+        .query("feedItems")
+        .withIndex("by_normKey", (idx) => idx.eq("normKey", args.normKey))
+        .filter((q) => q.gte(q.field("publishedAt"), cutoff))
+        .take(20);
+
+      // Find the highest-authority match (priorityRank desc, then earliest).
+      const sorted = recentMatches.sort((a, b) => {
+        const rank = (b.priorityRank ?? 0) - (a.priorityRank ?? 0);
+        if (rank !== 0) return rank;
+        return a.publishedAt - b.publishedAt;
+      });
+
+      const incomingRank = args.priorityRank ?? 0;
+      for (const match of sorted) {
+        const canonicalCandidate = match.canonicalItemId
+          ? await ctx.db.get(match.canonicalItemId)
+          : match;
+        if (!canonicalCandidate) continue;
+        const candidateRank = canonicalCandidate.priorityRank ?? 0;
+        if (candidateRank >= incomingRank) {
+          canonicalItemId = canonicalCandidate._id;
+          break;
+        }
+        // Incoming outranks the existing canonical — flip it.
+        await ctx.db.patch(canonicalCandidate._id, {
+          canonicalItemId: undefined,
+        });
+        const otherRelated = await ctx.db
+          .query("feedItems")
+          .withIndex("by_canonical", (idx) =>
+            idx.eq("canonicalItemId", canonicalCandidate._id),
+          )
+          .collect();
+        for (const related of otherRelated) {
+          await ctx.db.patch(related._id, { canonicalItemId: undefined });
+        }
+        canonicalItemId = undefined;
+        break;
+      }
+    }
+
     const itemId = await ctx.db.insert("feedItems", {
       sourceId: args.sourceId,
       sourceSlug: args.sourceSlug,
@@ -347,7 +503,27 @@ export const _upsertItem = internalMutation({
       author: args.author,
       publishedAt: args.publishedAt,
       fetchedAt: now,
+      normKey: args.normKey,
+      priorityRank: args.priorityRank,
+      canonicalItemId,
     });
+
+    // If we just inserted a higher-priority canonical, re-point old loose
+    // matches at us so the next list query buckets them correctly.
+    if (!canonicalItemId && args.normKey) {
+      const cutoff = now - DEDUPE_WINDOW_MS;
+      const recentMatches = await ctx.db
+        .query("feedItems")
+        .withIndex("by_normKey", (idx) => idx.eq("normKey", args.normKey))
+        .filter((q) => q.gte(q.field("publishedAt"), cutoff))
+        .collect();
+      for (const match of recentMatches) {
+        if (match._id === itemId) continue;
+        if ((match.priorityRank ?? 0) >= (args.priorityRank ?? 0)) continue;
+        await ctx.db.patch(match._id, { canonicalItemId: itemId });
+      }
+    }
+
     return { inserted: true, itemId };
   },
 });
