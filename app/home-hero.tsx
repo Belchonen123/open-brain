@@ -26,6 +26,7 @@ import { useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
 import { caseStudies } from "@/lib/case-studies";
+import { PORTFOLIO_GROUPS } from "@/lib/portfolio-apps";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
 import { NewsReader } from "@/components/news/news-reader";
@@ -45,9 +46,13 @@ import {
   SheetTrigger,
 } from "@/components/ui/sheet";
 
+const CONTACT_EMAIL =
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL ||
+  process.env.NEXT_PUBLIC_OPERATOR_EMAIL ||
+  "belchonen18@gmail.com";
 const CONSULTATION_HREF =
   process.env.NEXT_PUBLIC_CALENDAR_URL ||
-  `mailto:${process.env.NEXT_PUBLIC_OPERATOR_EMAIL || "ben@actualizer.ai"}?subject=Free%20consultation`;
+  `mailto:${CONTACT_EMAIL}?subject=Free%20consultation`;
 
 export function HomeHero() {
   const router = useRouter();
@@ -346,6 +351,8 @@ export function HomeHero() {
           </div>
         </section>
 
+        <PortfolioAppsSection />
+
         <section
           id="architecture"
           className="scroll-mt-28 px-4 py-16 sm:px-6 lg:px-8"
@@ -637,6 +644,72 @@ function OfferLadder() {
                 </Button>
               </CardContent>
             </Card>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PortfolioAppsSection() {
+  return (
+    <section
+      id="other-apps"
+      className="scroll-mt-28 border-b bg-muted/25 px-4 py-16 sm:px-6 lg:px-8"
+    >
+      <div className="mx-auto max-w-6xl space-y-8">
+        <div className="max-w-2xl">
+          <Badge variant="outline">Other apps</Badge>
+          <h2 className="mt-4 text-3xl font-semibold tracking-tight">
+            A working portfolio, grouped by stack.
+          </h2>
+          <p className="mt-3 text-sm leading-7 text-muted-foreground">
+            Each link is a live deployment. Some are tools, some are clients,
+            some are research. The stack groups show what the persistence layer
+            looked like.
+          </p>
+        </div>
+        <div className="grid gap-6 md:grid-cols-3">
+          {PORTFOLIO_GROUPS.map((group) => (
+            <div
+              key={group.stack}
+              className="rounded-md border border-border/80 bg-card p-5"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3 className="font-semibold">{group.stack}</h3>
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  {group.apps.length}
+                </Badge>
+              </div>
+              <p className="mb-4 text-xs leading-5 text-muted-foreground">
+                {group.description}
+              </p>
+              <ul className="space-y-1.5">
+                {group.apps.map((app) => (
+                  <li key={app.href}>
+                    <a
+                      href={app.href}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="group flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-muted"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="truncate font-medium">{app.name}</span>
+                        <ArrowUpRight className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
+                      </span>
+                      {app.tag ? (
+                        <Badge
+                          variant="outline"
+                          className="shrink-0 text-[10px] uppercase tracking-wide"
+                        >
+                          {app.tag}
+                        </Badge>
+                      ) : null}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
         </div>
       </div>

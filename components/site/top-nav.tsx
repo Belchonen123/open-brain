@@ -1,7 +1,7 @@
 "use client";
 
 import { SignInButton, UserButton, useUser } from "@clerk/nextjs";
-import { CalendarCheck, Link2, Menu, Moon, Sun } from "lucide-react";
+import { CalendarCheck, Link2, Mail, Menu, Moon, Phone, Sun } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
@@ -22,11 +22,18 @@ const navLinks = [
   { href: "/#services", label: "Services" },
   { href: "/#offers", label: "Offers" },
   { href: "/#case-studies", label: "Case Studies" },
+  { href: "/#other-apps", label: "Other apps" },
 ];
 
+const contactEmail =
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL ||
+  process.env.NEXT_PUBLIC_OPERATOR_EMAIL ||
+  "belchonen18@gmail.com";
 const consultationHref =
   process.env.NEXT_PUBLIC_CALENDAR_URL ||
-  `mailto:${process.env.NEXT_PUBLIC_OPERATOR_EMAIL || "ben@actualizer.ai"}?subject=Free%20consultation`;
+  `mailto:${contactEmail}?subject=Free%20consultation`;
+const phoneNumber = process.env.NEXT_PUBLIC_PHONE_NUMBER || "6465044236";
+const phoneLabel = "(646) 504-4236";
 
 export function TopNav() {
   const { isSignedIn } = useUser();
@@ -133,6 +140,22 @@ export function TopNav() {
                 >
                   <CalendarCheck className="size-4" />
                   Book a free consultation
+                </a>
+                <a
+                  href={`tel:${phoneNumber}`}
+                  onClick={() => setOpen(false)}
+                  className="mt-1 flex items-center gap-2 rounded-md px-3 py-2 text-sm text-foreground hover:bg-muted"
+                >
+                  <Phone className="size-4" />
+                  {phoneLabel}
+                </a>
+                <a
+                  href={`mailto:${contactEmail}`}
+                  onClick={() => setOpen(false)}
+                  className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-foreground hover:bg-muted"
+                >
+                  <Mail className="size-4" />
+                  {contactEmail}
                 </a>
               </div>
 
