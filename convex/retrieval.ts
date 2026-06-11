@@ -16,6 +16,15 @@ const RRF_K = 60;
 const OPENAI_EMBEDDING_URL = "https://api.openai.com/v1/embeddings";
 const OPENAI_EMBEDDING_MODEL = "text-embedding-3-large";
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
+const AUDIENCE_BOOST = 0.006;
+const GENERAL_AUDIENCE_BOOST = 0.003;
+
+const audienceModeValidator = v.optional(
+  v.union(v.literal("auto"), v.literal("basic"), v.literal("technical")),
+);
+
+type AudienceMode = "auto" | "basic" | "technical";
+type AudienceLevel = "basic" | "technical" | "general";
 
 type OpenAIEmbeddingResponse = {
   data: Array<{
@@ -39,6 +48,7 @@ type RankedResult = {
   fusedScore: number;
   rank: number;
   queryText: string;
+  audienceLevel: AudienceLevel;
 };
 
 type FusedResult = {
@@ -79,6 +89,7 @@ export const vectorSearch: ReturnType<typeof defineAction> = defineAction({
           text: chunk.text,
           ordinal: chunk.ordinal,
           vectorScore: result._score,
+          audienceLevel: chunk.audienceLevel,
         };
       }),
     );
@@ -93,10 +104,13 @@ export const hybridSearch: ReturnType<typeof defineAction> = defineAction({
     k: v.optional(v.number()),
     conversationId: v.optional(v.id("conversations")),
     isPartial: v.optional(v.boolean()),
+    audienceMode: audienceModeValidator,
   },
   handler: async (ctx, args) => {
     const startedAt = Date.now();
     const limit = args.k ?? DEFAULT_RESULT_COUNT;
+    const audienceMode = args.audienceMode ?? "auto";
+    const resolvedAudienceLevel = resolveAudienceLevel(args.query, audienceMode);
     const expandedQueries = expandQuery(args.query);
     const expandedResults = await Promise.all(
       expandedQueries.map(async (expandedQuery) => {
@@ -116,7 +130,10 @@ export const hybridSearch: ReturnType<typeof defineAction> = defineAction({
       }),
     );
 
-    const fusedResults = mergeExpandedResults(expandedResults).slice(0, limit);
+    const fusedResults = mergeExpandedResults(expandedResults).slice(
+      0,
+      Math.max(limit * 3, limit),
+    );
     const hydratedResults = await Promise.all(
       fusedResults.map(async (result, index) => {
         const chunk = await ctx.runQuery(internal.retrieval._loadChunk, {
@@ -138,18 +155,29 @@ export const hybridSearch: ReturnType<typeof defineAction> = defineAction({
           fusedScore: result.fusedScore,
           rank: index + 1,
           queryText: result.queryText,
+          audienceLevel: chunk.audienceLevel,
         };
       }),
     );
-    const rankedResults = hydratedResults.filter(
-      (result): result is RankedResult => result !== null,
-    );
+    const rankedResults = applyAudienceRanking(
+      hydratedResults.filter(
+        (result): result is RankedResult => result !== null,
+      ),
+      resolvedAudienceLevel,
+    )
+      .slice(0, limit)
+      .map((result, index) => ({
+        ...result,
+        rank: index + 1,
+      }));
 
     if (args.conversationId) {
       await ctx.runMutation(internal.retrieval._recordRetrievalEvent, {
         conversationId: args.conversationId,
         queryText: args.query,
         isPartial: args.isPartial ?? false,
+        audienceMode,
+        resolvedAudienceLevel,
         latencyMs: Date.now() - startedAt,
         chunkScores: rankedResults.map((result) => ({
           chunkId: result.chunkId,
@@ -211,6 +239,8 @@ export const recentForConversation = query({
           fusedScore: score.fusedScore,
           rank: score.rank,
           queryText: score.queryText,
+          audienceLevel:
+            chunk.audienceLevel ?? document.audienceLevel ?? "general",
         };
       }),
     );
@@ -275,6 +305,27 @@ export const metrics30Days = query({
   },
 });
 
+export const leadsBySource30Days = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireAdmin(ctx);
+
+    const since = Date.now() - THIRTY_DAYS_MS;
+    const leads = await ctx.db.query("leads").collect();
+    const counts = new Map<string, number>();
+
+    for (const lead of leads) {
+      if (lead._creationTime < since) continue;
+      const source = lead.source ?? "direct";
+      counts.set(source, (counts.get(source) ?? 0) + 1);
+    }
+
+    return Array.from(counts.entries())
+      .map(([source, count]) => ({ source, count }))
+      .sort((left, right) => right.count - left.count);
+  },
+});
+
 export const chunkForCitation = query({
   args: {
     chunkId: v.id("chunks"),
@@ -324,6 +375,7 @@ export const _loadChunk = internalQuery({
       documentTitle: document.title,
       text: chunk.text,
       ordinal: chunk.ordinal,
+      audienceLevel: chunk.audienceLevel ?? document.audienceLevel ?? "general",
     };
   },
 });
@@ -347,6 +399,8 @@ export const _recordRetrievalEvent = internalMutation({
     queryText: v.string(),
     isPartial: v.boolean(),
     latencyMs: v.number(),
+    audienceMode: audienceModeValidator,
+    resolvedAudienceLevel: v.union(v.literal("basic"), v.literal("technical")),
     chunkScores: v.array(
       v.object({
         chunkId: v.id("chunks"),
@@ -366,6 +420,8 @@ export const _recordRetrievalEvent = internalMutation({
       chunkScores: args.chunkScores,
       createdAt: Date.now(),
       latencyMs: args.latencyMs,
+      audienceMode: args.audienceMode,
+      resolvedAudienceLevel: args.resolvedAudienceLevel,
     });
   },
 });
@@ -430,6 +486,74 @@ function mergeExpandedResults(resultLists: FusedResult[][]) {
   return Array.from(merged.values()).sort(
     (left, right) => right.fusedScore - left.fusedScore,
   );
+}
+
+function applyAudienceRanking(
+  results: RankedResult[],
+  resolvedAudienceLevel: AudienceLevel,
+) {
+  return results
+    .map((result) => {
+      const audienceBonus =
+        result.audienceLevel === resolvedAudienceLevel
+          ? AUDIENCE_BOOST
+          : result.audienceLevel === "general"
+            ? GENERAL_AUDIENCE_BOOST
+            : 0;
+
+      return {
+        ...result,
+        fusedScore: result.fusedScore + audienceBonus,
+      };
+    })
+    .sort((left, right) => right.fusedScore - left.fusedScore);
+}
+
+function resolveAudienceLevel(
+  query: string,
+  audienceMode: AudienceMode,
+): Exclude<AudienceLevel, "general"> {
+  if (audienceMode === "basic" || audienceMode === "technical") {
+    return audienceMode;
+  }
+
+  const normalizedQuery = query.toLowerCase();
+  const technicalSignals = [
+    "api",
+    "architecture",
+    "bm25",
+    "code",
+    "convex",
+    "embedding",
+    "index",
+    "latency",
+    "model",
+    "rrf",
+    "schema",
+    "token",
+    "tool call",
+    "tool-calling",
+    "typescript",
+    "vector",
+  ];
+  const basicSignals = [
+    "beginner",
+    "basic",
+    "explain simply",
+    "in plain english",
+    "nontechnical",
+    "simple terms",
+    "what is",
+  ];
+
+  const technicalScore = technicalSignals.filter((signal) =>
+    normalizedQuery.includes(signal),
+  ).length;
+  const basicScore = basicSignals.filter((signal) =>
+    normalizedQuery.includes(signal),
+  ).length;
+
+  return technicalScore > basicScore ? "technical" : "basic";
 }
 
 async function embedQuery(query: string) {

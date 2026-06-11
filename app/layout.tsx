@@ -1,7 +1,10 @@
 import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Inter } from "next/font/google";
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
 import { Toaster } from "sonner";
+import { AnalyticsProvider } from "@/components/providers/analytics-provider";
 import { ConvexClientProvider } from "@/components/providers/convex-client-provider";
 import { Footer } from "@/components/site/footer";
 import { TopNav } from "@/components/site/top-nav";
@@ -11,11 +14,6 @@ import "./globals.css";
 
 const inter = Inter({
   variable: "--font-inter",
-  subsets: ["latin"],
-});
-
-const jetBrainsMono = JetBrains_Mono({
-  variable: "--font-jetbrains-mono",
   subsets: ["latin"],
 });
 
@@ -63,18 +61,20 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetBrainsMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${GeistSans.variable} ${GeistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full bg-background text-foreground">
         <ClerkProvider>
           <ConvexClientProvider>
             <ThemeProvider>
               <TooltipProvider>
-                <div className="flex min-h-screen flex-col">
-                  <TopNav />
-                  <main className="flex flex-1 flex-col">{children}</main>
-                  <Footer />
-                </div>
+                <AnalyticsProvider>
+                  <div className="flex min-h-screen flex-col">
+                    <TopNav />
+                    <main className="flex flex-1 flex-col">{children}</main>
+                    <Footer />
+                  </div>
+                </AnalyticsProvider>
               </TooltipProvider>
             </ThemeProvider>
             <Toaster richColors position="top-right" />

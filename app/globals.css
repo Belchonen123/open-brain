@@ -7,9 +7,17 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-surface-lowest: var(--surface-container-lowest);
+  --color-surface-low: var(--surface-container-low);
+  --color-surface: var(--surface-container);
+  --color-surface-high: var(--surface-container-high);
+  --color-surface-highest: var(--surface-container-highest);
+  --color-outline: var(--outline);
+  --color-outline-variant: var(--outline-variant);
+  --color-on-surface-variant: var(--on-surface-variant);
   --font-sans: var(--font-inter);
-  --font-mono: var(--font-jetbrains-mono);
-  --font-heading: var(--font-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-heading: var(--font-geist-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -39,82 +47,107 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * 1.6);
+  --radius-2xl: calc(var(--radius) * 2.2);
+  --radius-3xl: calc(var(--radius) * 2.8);
+  --radius-4xl: calc(var(--radius) * 3.4);
 }
 
+/*
+ * Open Brain design system — "Intelligence Blue" (Material 3 tonal palette).
+ * Sourced from the Stitch design export (open_brain_design_system).
+ */
 :root {
-  --background: oklch(0.985 0.006 250);
-  --foreground: oklch(0.19 0.035 255);
-  --card: oklch(1 0.003 250);
-  --card-foreground: oklch(0.19 0.035 255);
-  --popover: oklch(1 0.003 250);
-  --popover-foreground: oklch(0.19 0.035 255);
-  --primary: oklch(0.55 0.18 250);
-  --primary-foreground: oklch(0.985 0.006 250);
-  --secondary: oklch(0.94 0.015 250);
-  --secondary-foreground: oklch(0.25 0.045 255);
-  --muted: oklch(0.955 0.012 250);
-  --muted-foreground: oklch(0.48 0.04 255);
-  --accent: oklch(0.55 0.18 250);
-  --accent-foreground: oklch(0.985 0.006 250);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.89 0.018 250);
-  --input: oklch(0.89 0.018 250);
-  --ring: oklch(0.55 0.18 250);
-  --chart-1: oklch(0.55 0.18 250);
-  --chart-2: oklch(0.62 0.13 170);
-  --chart-3: oklch(0.68 0.14 80);
-  --chart-4: oklch(0.58 0.16 300);
-  --chart-5: oklch(0.56 0.16 25);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.97 0.01 250);
-  --sidebar-foreground: oklch(0.19 0.035 255);
-  --sidebar-primary: oklch(0.55 0.18 250);
-  --sidebar-primary-foreground: oklch(0.985 0.006 250);
-  --sidebar-accent: oklch(0.94 0.015 250);
-  --sidebar-accent-foreground: oklch(0.25 0.045 255);
-  --sidebar-border: oklch(0.89 0.018 250);
-  --sidebar-ring: oklch(0.55 0.18 250);
+  --background: #f7f9fb;
+  --foreground: #191c1e;
+  --card: #ffffff;
+  --card-foreground: #191c1e;
+  --popover: #ffffff;
+  --popover-foreground: #191c1e;
+  --primary: #003ec7;
+  --primary-foreground: #ffffff;
+  --secondary: #dae2fd;
+  --secondary-foreground: #3f465c;
+  --muted: #f2f4f6;
+  --muted-foreground: #434656;
+  --accent: #dde1ff;
+  --accent-foreground: #0038b6;
+  --destructive: #ba1a1a;
+  --border: #c3c5d9;
+  --input: #c3c5d9;
+  --ring: #003ec7;
+  --chart-1: #003ec7;
+  --chart-2: #0052ff;
+  --chart-3: #3f4f65;
+  --chart-4: #565e74;
+  --chart-5: #57677e;
+  --radius: 0.5rem;
+  --sidebar: #f2f4f6;
+  --sidebar-foreground: #191c1e;
+  --sidebar-primary: #003ec7;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #dae2fd;
+  --sidebar-accent-foreground: #3f465c;
+  --sidebar-border: #c3c5d9;
+  --sidebar-ring: #003ec7;
+
+  /* Extended tonal surfaces used by the dual-pane shell. */
+  --surface-container-lowest: #ffffff;
+  --surface-container-low: #f2f4f6;
+  --surface-container: #eceef0;
+  --surface-container-high: #e6e8ea;
+  --surface-container-highest: #e0e3e5;
+  --outline: #737688;
+  --outline-variant: #c3c5d9;
+  --on-surface-variant: #434656;
+  --dot-color: #c3c5d9;
 }
 
 .dark {
-  --background: oklch(0.15 0.025 255);
-  --foreground: oklch(0.96 0.01 250);
-  --card: oklch(0.19 0.03 255);
-  --card-foreground: oklch(0.96 0.01 250);
-  --popover: oklch(0.19 0.03 255);
-  --popover-foreground: oklch(0.96 0.01 250);
-  --primary: oklch(0.72 0.16 250);
-  --primary-foreground: oklch(0.13 0.03 255);
-  --secondary: oklch(0.25 0.035 255);
-  --secondary-foreground: oklch(0.96 0.01 250);
-  --muted: oklch(0.24 0.032 255);
-  --muted-foreground: oklch(0.72 0.035 250);
-  --accent: oklch(0.72 0.16 250);
-  --accent-foreground: oklch(0.13 0.03 255);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0.01 250 / 13%);
-  --input: oklch(1 0.01 250 / 18%);
-  --ring: oklch(0.72 0.16 250);
-  --chart-1: oklch(0.72 0.16 250);
-  --chart-2: oklch(0.7 0.13 170);
-  --chart-3: oklch(0.74 0.14 80);
-  --chart-4: oklch(0.72 0.14 300);
-  --chart-5: oklch(0.7 0.15 25);
-  --sidebar: oklch(0.18 0.028 255);
-  --sidebar-foreground: oklch(0.96 0.01 250);
-  --sidebar-primary: oklch(0.72 0.16 250);
-  --sidebar-primary-foreground: oklch(0.13 0.03 255);
-  --sidebar-accent: oklch(0.24 0.032 255);
-  --sidebar-accent-foreground: oklch(0.96 0.01 250);
-  --sidebar-border: oklch(1 0.01 250 / 13%);
-  --sidebar-ring: oklch(0.72 0.16 250);
+  --background: #0f1629;
+  --foreground: #e6e9f5;
+  --card: #161d33;
+  --card-foreground: #e6e9f5;
+  --popover: #161d33;
+  --popover-foreground: #e6e9f5;
+  --primary: #b7c4ff;
+  --primary-foreground: #001452;
+  --secondary: #2a3350;
+  --secondary-foreground: #dae2fd;
+  --muted: #1c2440;
+  --muted-foreground: #aab2d0;
+  --accent: #2a3350;
+  --accent-foreground: #dde1ff;
+  --destructive: #ffb4ab;
+  --border: rgba(195, 197, 217, 0.16);
+  --input: rgba(195, 197, 217, 0.22);
+  --ring: #b7c4ff;
+  --chart-1: #b7c4ff;
+  --chart-2: #8fa6ff;
+  --chart-3: #b7c8e1;
+  --chart-4: #bec6e0;
+  --chart-5: #d3e4fe;
+  --sidebar: #131a30;
+  --sidebar-foreground: #e6e9f5;
+  --sidebar-primary: #b7c4ff;
+  --sidebar-primary-foreground: #001452;
+  --sidebar-accent: #2a3350;
+  --sidebar-accent-foreground: #dae2fd;
+  --sidebar-border: rgba(195, 197, 217, 0.16);
+  --sidebar-ring: #b7c4ff;
+
+  --surface-container-lowest: #0c1326;
+  --surface-container-low: #161d33;
+  --surface-container: #1c2440;
+  --surface-container-high: #232c4c;
+  --surface-container-highest: #2a3357;
+  --outline: #8b8fa6;
+  --outline-variant: #444b66;
+  --on-surface-variant: #c3c7dc;
+  --dot-color: rgba(183, 196, 255, 0.18);
 }
 
 @layer base {
@@ -126,6 +159,14 @@
   }
   html {
     @apply font-sans;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    @apply font-heading tracking-tight;
   }
   button,
   a,
@@ -140,12 +181,27 @@
   }
 }
 
+/* Quiet dotted "intelligence canvas" used behind the dual-pane shell. */
+.app-canvas {
+  background-color: var(--background);
+  background-image: radial-gradient(var(--dot-color) 0.5px, transparent 0.5px);
+  background-size: 24px 24px;
+}
+
 .hero-grid {
   background-image:
-    radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--primary) 22%, transparent) 1px, transparent 0),
-    radial-gradient(circle at 18% 12%, color-mix(in oklab, var(--primary) 14%, transparent), transparent 32%),
-    linear-gradient(135deg, color-mix(in oklab, var(--muted) 58%, transparent), transparent 52%);
-  background-size: 24px 24px, auto, auto;
+    radial-gradient(circle at 1px 1px, color-mix(in oklab, var(--primary) 20%, transparent) 1px, transparent 0),
+    radial-gradient(circle at 16% 10%, color-mix(in oklab, var(--primary) 10%, transparent), transparent 34%);
+  background-size: 24px 24px, auto;
+}
+
+/* Geist label styling — system/metadata text. */
+.label-caps {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: 0.05em;
 }
 
 .chat-prose {

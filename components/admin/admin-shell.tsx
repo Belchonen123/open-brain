@@ -1,12 +1,17 @@
 "use client";
 
-import { SignOutButton, UserButton } from "@clerk/nextjs";
+import { SignOutButton } from "@clerk/nextjs";
 import {
   BarChart3,
   BookOpenText,
+  CalendarClock,
+  ClipboardCheck,
+  ClipboardList,
+  Columns3,
   Database,
   FileText,
   Menu,
+  MessageSquareText,
   MessagesSquare,
   Sprout,
   UsersRound,
@@ -27,14 +32,29 @@ import { cn } from "@/lib/utils";
 
 const adminNavItems = [
   {
+    href: "/admin/today",
+    label: "Today",
+    icon: CalendarClock,
+  },
+  {
     href: "/admin/leads",
     label: "Leads",
     icon: UsersRound,
   },
   {
+    href: "/admin/pipeline",
+    label: "Pipeline",
+    icon: Columns3,
+  },
+  {
     href: "/admin/conversations",
     label: "Conversations",
     icon: MessagesSquare,
+  },
+  {
+    href: "/admin/contact-submissions",
+    label: "Contact",
+    icon: MessageSquareText,
   },
   {
     href: "/admin/documents",
@@ -52,6 +72,21 @@ const adminNavItems = [
     icon: BarChart3,
   },
   {
+    href: "/admin/retrieval-events",
+    label: "Retrieval Events",
+    icon: ClipboardList,
+  },
+  {
+    href: "/admin/pending-writes",
+    label: "Pending Writes",
+    icon: ClipboardCheck,
+  },
+  {
+    href: "/admin/audit-log",
+    label: "Audit Log",
+    icon: Database,
+  },
+  {
     href: "/admin/seed",
     label: "Seed",
     icon: Sprout,
@@ -59,10 +94,8 @@ const adminNavItems = [
 ];
 
 export function AdminShell({
-  adminName,
   children,
 }: {
-  adminName: string;
   children: ReactNode;
 }) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -91,7 +124,7 @@ export function AdminShell({
                 </SheetTrigger>
                 <SheetContent side="left" className="p-0">
                   <SheetHeader className="border-b">
-                    <SheetTitle>Admin</SheetTitle>
+                    <SheetTitle>CRM</SheetTitle>
                   </SheetHeader>
                   <AdminSidebar onNavigate={() => setMobileNavOpen(false)} />
                 </SheetContent>
@@ -99,16 +132,15 @@ export function AdminShell({
 
               <div>
                 <p className="text-sm font-semibold leading-none">
-                  Admin dashboard
+                  CRM dashboard
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Signed in as {adminName}
+                  CRM, documents, conversations, and system logs
                 </p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
-              <UserButton />
               <SignOutButton>
                 <Button type="button" variant="outline" size="sm">
                   Sign out
@@ -137,7 +169,7 @@ function AdminSidebar({ onNavigate }: { onNavigate?: () => void }) {
         </div>
         <div>
           <p className="text-sm font-semibold leading-none">Open Brain</p>
-          <p className="mt-1 text-xs text-muted-foreground">CRM admin</p>
+          <p className="mt-1 text-xs text-muted-foreground">Shared workspace</p>
         </div>
       </Link>
       <nav className="space-y-1">

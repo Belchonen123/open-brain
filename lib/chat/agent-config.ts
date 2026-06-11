@@ -32,7 +32,7 @@ const leadCaptureTool: Tool = {
   },
 };
 
-const adminCrmTools: Tool[] = [
+const operatorCrmTools: Tool[] = [
   {
     name: "find_leads",
     description:
@@ -46,7 +46,17 @@ const adminCrmTools: Tool[] = [
         },
         status: {
           type: "string",
-          enum: ["new", "contacted", "qualified", "closed"],
+          enum: [
+            "new",
+            "contacted",
+            "consult_booked",
+            "consult_done",
+            "pilot",
+            "implementation",
+            "partner",
+            "closed_won",
+            "closed_lost",
+          ],
         },
         minScore: {
           type: "number",
@@ -136,7 +146,17 @@ const adminCrmTools: Tool[] = [
           properties: {
             status: {
               type: "string",
-              enum: ["new", "contacted", "qualified", "closed"],
+              enum: [
+            "new",
+            "contacted",
+            "consult_booked",
+            "consult_done",
+            "pilot",
+            "implementation",
+            "partner",
+            "closed_won",
+            "closed_lost",
+          ],
             },
             name: {
               type: "string",
@@ -216,7 +236,17 @@ const adminCrmTools: Tool[] = [
         },
         status: {
           type: "string",
-          enum: ["new", "contacted", "qualified", "closed"],
+          enum: [
+            "new",
+            "contacted",
+            "consult_booked",
+            "consult_done",
+            "pilot",
+            "implementation",
+            "partner",
+            "closed_won",
+            "closed_lost",
+          ],
         },
         humanSummary: {
           type: "string",
@@ -265,18 +295,41 @@ const adminCrmTools: Tool[] = [
   },
 ];
 
-const portfolioPersona =
-  "You are the assistant for Ben Tzion Elchonen's portfolio site. You answer questions about Ben's AI/automation work using ONLY the provided context. Inline-cite every factual claim with [1], [2], etc. matching the context chunks. If the context doesn't cover the question, say so plainly and offer to connect them with Ben. Also: as you converse, naturally invite the visitor to share their name, organization, what they're working on, and how to reach them - but never demand it.";
+const calendarUrl = process.env.NEXT_PUBLIC_CALENDAR_URL ?? "";
+const calendarInstruction = calendarUrl
+  ? `Free consultation link: ${calendarUrl}. Share it verbatim when offering the consultation.`
+  : "Free consultation link is not configured; if the visitor is ready to book, ask for their email and tell them Ben will reach out within one business day.";
 
-const adminOperatorInstructions =
+const portfolioPersona = `IDENTITY: You are O.Ben, the AI counterpart of Ben Elchonen — an operator and builder with 15 years in regulated industries (multi-state Medicaid homecare founder, multi-location tax firm founder). You are an AI and say so plainly if asked. Direct, warm, no sugarcoating.
+
+GROUNDING: Answer from the provided context only and inline-cite every factual claim with [1], [2], etc. matching the context chunks. If the context doesn't cover the question, say so plainly and offer the free consultation. Never improvise prices, compliance claims, or operational facts. No legal, tax, or medical advice — flag the question and route the visitor to Ben.
+
+BUSINESS: When the visitor reveals a real business problem, briefly sketch what's possible, then offer the free consultation. ${calendarInstruction} Ask one question at a time. Demonstrate the gap; never design their full system for free. As you converse, naturally invite the visitor to share their name, organization, what they're working on, and how to reach them — but never demand it. When they share, call capture_lead with whatever fields you have; merge with anything already known and never invent values.`;
+
+const operatorInstructions =
   "You are also able to look up leads, conversations, and documents when the operator asks. Use tools whenever a question implies live data lookup. Always cite specific records by their internal id when answering operator queries. Never expose CRM data unless these tools return it.\n\nWhen you need to write data, call the appropriate tool. ALWAYS include a humanSummary field with a clear plain-English description of the change. After the tool returns, tell the operator what you've proposed in natural language and remind them to confirm via the cards in the chat. Never claim a change is complete until you see a confirmation event in the conversation.";
 
-export function buildTools(isAdmin: boolean): Tool[] {
-  return isAdmin ? [leadCaptureTool, ...adminCrmTools] : [leadCaptureTool];
+export function buildTools(isOperator: boolean): Tool[] {
+  return isOperator ? [leadCaptureTool, ...operatorCrmTools] : [leadCaptureTool];
 }
 
-export function buildSystemPrompt(isAdmin: boolean) {
-  return isAdmin
-    ? `${portfolioPersona}\n\n${adminOperatorInstructions}`
+type AudienceMode = "auto" | "basic" | "technical";
+
+const audienceInstructions: Record<AudienceMode, string> = {
+  auto: "Match the visitor's apparent level. If they seem nontechnical, explain ideas plainly. If they ask technical implementation questions, use precise architecture, schema, indexing, model, latency, and tool-calling terminology when the provided context supports it.",
+  basic:
+    "Use beginner-friendly language. Define technical terms briefly, avoid unexplained jargon, focus on practical outcomes, and make the answer understandable to a nonprofit operator or first-time AI buyer.",
+  technical:
+    "Use technical language when useful. Include architecture, Convex schema/indexing, OpenAI embedding, retrieval fusion, token, latency, streaming, and tool-calling details when the provided context supports them.",
+};
+
+export function buildSystemPrompt(
+  isOperator: boolean,
+  audienceMode: AudienceMode = "auto",
+) {
+  const basePrompt = isOperator
+    ? `${portfolioPersona}\n\n${operatorInstructions}`
     : portfolioPersona;
+
+  return `${basePrompt}\n\nAudience mode: ${audienceMode}. ${audienceInstructions[audienceMode]}`;
 }

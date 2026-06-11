@@ -31,6 +31,7 @@ type RetrievalChunk = {
   bm25Score: number;
   fusedScore: number;
   rank: number;
+  audienceLevel?: "basic" | "technical" | "general";
 };
 
 export function RetrievalPanel({ className }: { className?: string }) {
@@ -43,6 +44,10 @@ export function RetrievalPanel({ className }: { className?: string }) {
     api.retrieval.recentForConversation,
     conversationId ? { conversationId, limit: 1 } : "skip",
   );
+
+  useEffect(() => {
+    setConversationId(undefined);
+  }, [sessionId]);
 
   useEffect(() => {
     if (!sessionId || conversationId) {
@@ -72,6 +77,11 @@ export function RetrievalPanel({ className }: { className?: string }) {
             </CardTitle>
             <CardDescription>
               Ranked chunks update as hybrid search runs.
+              {retrieval?.resolvedAudienceLevel ? (
+                <span className="ml-1">
+                  Mode: {audienceLabel(retrieval.resolvedAudienceLevel)}.
+                </span>
+              ) : null}
             </CardDescription>
           </div>
           <Button
@@ -151,9 +161,12 @@ function RetrievalCard({
     >
       <div className="mb-2 flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold">
-            {chunk.documentTitle}
-          </h3>
+          <div className="flex min-w-0 items-center gap-2">
+            <h3 className="truncate text-sm font-semibold">
+              {chunk.documentTitle}
+            </h3>
+            <AudienceBadge audienceLevel={chunk.audienceLevel ?? "general"} />
+          </div>
           <p className="mt-0.5 font-mono text-xs text-muted-foreground">
             Chunk {chunk.ordinal}
           </p>
@@ -172,6 +185,38 @@ function RetrievalCard({
       </div>
     </motion.article>
   );
+}
+
+function AudienceBadge({
+  audienceLevel,
+}: {
+  audienceLevel: "basic" | "technical" | "general";
+}) {
+  const label = audienceLabel(audienceLevel);
+  const className =
+    audienceLevel === "technical"
+      ? "border-cyan-500/25 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300"
+      : audienceLevel === "basic"
+        ? "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+        : "border-muted-foreground/20 bg-muted text-muted-foreground";
+
+  return (
+    <Badge variant="outline" className={cn("shrink-0 text-[10px]", className)}>
+      {label}
+    </Badge>
+  );
+}
+
+function audienceLabel(audienceLevel: "basic" | "technical" | "general") {
+  if (audienceLevel === "technical") {
+    return "Technical";
+  }
+
+  if (audienceLevel === "basic") {
+    return "Simple";
+  }
+
+  return "General";
 }
 
 function ScoreBar({

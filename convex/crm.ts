@@ -4,13 +4,8 @@ import { action, internalMutation } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { logChange } from "./lib/audit";
 import { requireAdmin } from "./lib/auth";
-
-const leadStatusValidator = v.union(
-  v.literal("new"),
-  v.literal("contacted"),
-  v.literal("qualified"),
-  v.literal("closed"),
-);
+import { LEAD_STATUSES, leadStatusValidator } from "./leadStatus";
+import { HOT_LEAD_THRESHOLD, scoreLead } from "./leadScoring";
 
 function clampLimit(
   requestedLimit: number | undefined,
@@ -114,13 +109,45 @@ export const applyUpdateLead = internalMutation({
       throw new Error("Lead not found.");
     }
 
+    const merged = {
+      name: args.patch.name ?? lead.name,
+      email: args.patch.email ?? lead.email,
+      company: args.patch.company ?? lead.company,
+      interest: args.patch.interest ?? lead.interest,
+      projectType: args.patch.projectType ?? lead.projectType,
+      budgetSignal: args.patch.budgetSignal ?? lead.budgetSignal,
+      notes: args.patch.notes ?? lead.notes,
+      status: args.patch.status ?? lead.status,
+    };
     const patch = {
       ...args.patch,
+      score: scoreLead(merged),
       lastActivityAt: Date.now(),
     };
 
     await ctx.db.patch(args.leadId, patch);
     const after = await ctx.db.get(args.leadId);
+    if (
+      patch.score >= HOT_LEAD_THRESHOLD &&
+      lead.score < HOT_LEAD_THRESHOLD
+    ) {
+      void ctx.scheduler.runAfter(0, internal.notifications.alertHotLead, {
+        leadId: args.leadId,
+      });
+    }
+    if (
+      args.patch.status === "consult_done" &&
+      lead.status !== "consult_done"
+    ) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.notifications._autoFollowUpOnConsultDone,
+        {
+          leadId: args.leadId,
+          actorUserId: args.actorUserId,
+        },
+      );
+    }
     const updatedFields = Object.keys(args.patch);
     const activityId = await ctx.db.insert("leadActivities", {
       leadId: args.leadId,
@@ -190,15 +217,21 @@ export const applyCreateLead = internalMutation({
 
     const leadFields = sanitizeLeadPatch(args);
     const now = Date.now();
+    const initialScore = scoreLead(leadFields);
     const leadId = await ctx.db.insert("leads", {
       conversationId: `manual:${args.actorUserId}`,
       ...leadFields,
       status: leadFields.status ?? "new",
-      score: scoreLead(leadFields),
+      score: initialScore,
       lastActivityAt: now,
       tags: leadFields.tags ?? [],
     });
     const after = await ctx.db.get(leadId);
+    if (initialScore >= HOT_LEAD_THRESHOLD) {
+      void ctx.scheduler.runAfter(0, internal.notifications.alertHotLead, {
+        leadId,
+      });
+    }
 
     await logChange(ctx, {
       action: "crm.apply_create_lead",
@@ -339,20 +372,6 @@ function sanitizeLeadPatch(source: Record<string, unknown>): LeadPatch {
   return patch;
 }
 
-function scoreLead(lead: LeadPatch) {
-  let score = 0;
-
-  if (lead.name) score += 15;
-  if (lead.email) score += 35;
-  if (lead.company) score += 15;
-  if (lead.interest) score += 15;
-  if (lead.projectType) score += 10;
-  if (lead.budgetSignal) score += 5;
-  if (lead.notes) score += 5;
-
-  return Math.min(score, 100);
-}
-
 function stringField(source: Record<string, unknown>, key: string) {
   const value = source[key];
 
@@ -370,13 +389,8 @@ function numberField(source: Record<string, unknown>, key: string) {
 function leadStatusField(source: Record<string, unknown>, key: string) {
   const value = source[key];
 
-  if (
-    value === "new" ||
-    value === "contacted" ||
-    value === "qualified" ||
-    value === "closed"
-  ) {
-    return value;
+  if (typeof value === "string" && (LEAD_STATUSES as readonly string[]).includes(value)) {
+    return value as (typeof LEAD_STATUSES)[number];
   }
 
   return undefined;

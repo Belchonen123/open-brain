@@ -43,6 +43,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import {
+  LEAD_STATUSES,
+  statusLabel as leadStatusLabel,
+} from "@/convex/leadStatus";
 
 type Lead = Doc<"leads">;
 type LeadStatus = Lead["status"];
@@ -61,7 +65,7 @@ type LeadPatch = {
   assignedTo?: string;
 };
 
-const leadStatuses: LeadStatus[] = ["new", "contacted", "qualified", "closed"];
+const leadStatuses: LeadStatus[] = [...LEAD_STATUSES] as LeadStatus[];
 const activityKinds: ActivityKind[] = [
   "note",
   "email",
@@ -139,6 +143,8 @@ export function LeadDetail({ leadId }: { leadId: string }) {
   const overdue =
     lead.nextFollowUpAt !== undefined &&
     lead.nextFollowUpAt < Date.now() &&
+    lead.status !== "closed_won" &&
+    lead.status !== "closed_lost" &&
     lead.status !== "closed";
 
   const stageUpdate = async () => {
@@ -848,7 +854,7 @@ function activityLabel(kind: ActivityKind) {
 }
 
 function statusLabel(status: LeadStatus) {
-  return status.charAt(0).toUpperCase() + status.slice(1);
+  return leadStatusLabel(status);
 }
 
 function toDateTimeLocal(timestamp: number) {

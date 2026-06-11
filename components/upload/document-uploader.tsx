@@ -1,7 +1,8 @@
 "use client";
 
+import { useUser } from "@clerk/nextjs";
 import { useMutation, useQuery } from "convex/react";
-import { FileUp, UploadCloud } from "lucide-react";
+import { FileUp, Trash2, UploadCloud } from "lucide-react";
 import { DragEvent, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -36,6 +37,7 @@ type LocalUpload = {
   status: LocalStatus;
   errorMessage?: string;
   documentId?: Id<"documents">;
+  uploadedBy?: string;
 };
 
 function getExtension(fileName: string) {
@@ -63,13 +65,29 @@ function getStatusVariant(status: string) {
   return "outline" as const;
 }
 
-export function DocumentUploader() {
+export function DocumentUploader({
+  className,
+  showGlobalNotice = true,
+}: {
+  className?: string;
+  showGlobalNotice?: boolean;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [localUploads, setLocalUploads] = useState<LocalUpload[]>([]);
+  const { isSignedIn, user } = useUser();
   const generateUploadUrl = useMutation(api.documents.generateUploadUrl);
   const createFromUpload = useMutation(api.documents.createFromUpload);
-  const documents = useQuery(api.documents.listForCurrentSession);
+  const deleteOwnUpload = useMutation(api.documents.deleteOwnUpload);
+  const trackedDocumentIds = localUploads
+    .map((upload) => upload.documentId)
+    .filter((documentId): documentId is Id<"documents"> => Boolean(documentId));
+  const documents = useQuery(
+    api.documents.listByIds,
+    trackedDocumentIds.length > 0
+      ? { documentIds: trackedDocumentIds }
+      : "skip",
+  );
 
   const setLocalUpload = (id: string, patch: Partial<LocalUpload>) => {
     setLocalUploads((uploads) =>
@@ -114,6 +132,7 @@ export function DocumentUploader() {
       setLocalUpload(localId, {
         status: "processing",
         documentId,
+        uploadedBy: user?.id,
       });
       toast.success(`${file.name} uploaded`);
     } catch (error) {
@@ -152,6 +171,22 @@ export function DocumentUploader() {
     await Promise.all(acceptedFiles.map(uploadFile));
   };
 
+  const removeDocument = async (documentId: Id<"documents">, fileName: string) => {
+    try {
+      await deleteOwnUpload({ documentId });
+      setLocalUploads((uploads) =>
+        uploads.filter((upload) => upload.documentId !== documentId),
+      );
+      toast.success(`${fileName} removed from RAG`);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Unable to remove document from RAG.";
+      toast.error(message);
+    }
+  };
+
   const handleDrop = async (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setIsDragging(false);
@@ -172,18 +207,25 @@ export function DocumentUploader() {
       status: document.status,
       errorMessage: document.errorMessage,
       documentId: document._id,
+      uploadedBy: document.uploadedBy,
     })),
   ];
 
   return (
-    <Card className="border-border/80 shadow-none">
+    <Card className={cn("border-border/80 shadow-none", className)}>
       <CardHeader>
-        <CardTitle>Document ingestion</CardTitle>
+        <CardTitle>Add documents to RAG</CardTitle>
         <CardDescription>
           Upload PDFs, Word docs, text files, or Markdown for retrieval.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {showGlobalNotice ? (
+          <div className="rounded-md border border-primary/20 bg-primary/5 px-3 py-2 text-sm text-muted-foreground">
+            Uploaded documents become part of the shared knowledge base.
+          </div>
+        ) : null}
+
         <div
           className={cn(
             "flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed bg-muted/30 px-6 py-8 text-center transition-colors hover:bg-muted/50",
@@ -232,7 +274,7 @@ export function DocumentUploader() {
         </div>
 
         <div className="space-y-2">
-          {documents === undefined ? (
+          {trackedDocumentIds.length > 0 && documents === undefined ? (
             <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground">
               <div className="space-y-2">
                 {Array.from({ length: 3 }).map((_, index) => (
@@ -253,29 +295,54 @@ export function DocumentUploader() {
               </div>
             </div>
           ) : mergedRows.length > 0 ? (
-            mergedRows.map((row) => (
-              <div
-                key={row.id}
-                className="flex items-center justify-between gap-3 rounded-md border px-3 py-2"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <FileUp className="size-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">
-                      {row.fileName}
-                    </p>
-                    {row.errorMessage ? (
-                      <p className="text-xs text-destructive">
-                        {row.errorMessage}
+            mergedRows.map((row) => {
+              const removableDocumentId = row.documentId;
+              const canRemove =
+                Boolean(removableDocumentId) &&
+                Boolean(isSignedIn) &&
+                row.uploadedBy === user?.id;
+
+              return (
+                <div
+                  key={row.id}
+                  className="flex items-center justify-between gap-3 rounded-md border px-3 py-2"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <FileUp className="size-4 shrink-0 text-muted-foreground" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium">
+                        {row.fileName}
                       </p>
+                      {row.errorMessage ? (
+                        <p className="text-xs text-destructive">
+                          {row.errorMessage}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge variant={getStatusVariant(row.status)}>
+                      {row.status}
+                    </Badge>
+                    {canRemove && removableDocumentId ? (
+                      <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-8 gap-1 px-2 text-muted-foreground hover:text-destructive"
+                      aria-label={`Remove ${row.fileName} from RAG`}
+                      onClick={() =>
+                        removeDocument(removableDocumentId, row.fileName)
+                      }
+                    >
+                      <Trash2 className="size-4" />
+                      Remove
+                    </Button>
                     ) : null}
                   </div>
                 </div>
-                <Badge variant={getStatusVariant(row.status)}>
-                  {row.status}
-                </Badge>
-              </div>
-            ))
+              );
+            })
           ) : (
             <div className="rounded-md border border-dashed px-4 py-5 text-sm text-muted-foreground">
               <p className="font-medium text-foreground">

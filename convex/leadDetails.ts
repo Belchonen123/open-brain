@@ -4,13 +4,7 @@ import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { logChange } from "./lib/audit";
 import { requireAdmin } from "./lib/auth";
-
-const leadStatusValidator = v.union(
-  v.literal("new"),
-  v.literal("contacted"),
-  v.literal("qualified"),
-  v.literal("closed"),
-);
+import { leadStatusValidator } from "./leadStatus";
 
 const activityKindValidator = v.union(
   v.literal("note"),

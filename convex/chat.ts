@@ -6,6 +6,7 @@ const CONVERSATION_REUSE_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const getOrCreateConversation = mutation({
   args: {
     sessionId: v.string(),
+    source: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const identity = await ctx.auth.getUserIdentity();
@@ -21,10 +22,15 @@ export const getOrCreateConversation = mutation({
     )[0];
 
     if (existingConversation) {
+      const patch: Partial<typeof existingConversation> = {};
       if (identity?.subject && !existingConversation.userId) {
-        await ctx.db.patch(existingConversation._id, {
-          userId: identity.subject,
-        });
+        patch.userId = identity.subject;
+      }
+      if (args.source && !existingConversation.source) {
+        patch.source = args.source;
+      }
+      if (Object.keys(patch).length > 0) {
+        await ctx.db.patch(existingConversation._id, patch);
       }
 
       return existingConversation._id;
@@ -34,6 +40,7 @@ export const getOrCreateConversation = mutation({
       sessionId: args.sessionId,
       userId: identity?.subject,
       lastMessageAt: now,
+      source: args.source,
     });
   },
 });

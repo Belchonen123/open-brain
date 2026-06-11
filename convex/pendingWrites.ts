@@ -10,6 +10,7 @@ import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { logChange } from "./lib/audit";
 import { requireAdmin } from "./lib/auth";
+import { LEAD_STATUSES, type LeadStatus } from "./leadStatus";
 
 const PENDING_WRITE_TTL_MS = 5 * 60 * 1000;
 
@@ -369,7 +370,7 @@ function sanitizeAddActivityArgs(input: unknown) {
 
 function sanitizeLeadPatch(source: Record<string, unknown>) {
   const patch: {
-    status?: "new" | "contacted" | "qualified" | "closed";
+    status?: LeadStatus;
     name?: string;
     email?: string;
     company?: string;
@@ -438,13 +439,8 @@ function numberField(source: Record<string, unknown>, key: string) {
 function leadStatusField(source: Record<string, unknown>, key: string) {
   const value = source[key];
 
-  if (
-    value === "new" ||
-    value === "contacted" ||
-    value === "qualified" ||
-    value === "closed"
-  ) {
-    return value;
+  if (typeof value === "string" && (LEAD_STATUSES as readonly string[]).includes(value)) {
+    return value as LeadStatus;
   }
 
   return undefined;

@@ -5,25 +5,33 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 const contactEmail =
-  process.env.NEXT_PUBLIC_CONTACT_EMAIL || "hello@actualizer.ai";
+  process.env.NEXT_PUBLIC_CONTACT_EMAIL || "belchonen18@gmail.com";
 const linkedInUrl =
   process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://www.linkedin.com/";
-const calendarUrl =
-  process.env.NEXT_PUBLIC_CALENDAR_URL || "https://calendly.com/";
+const phoneNumber = "6465044236";
+const phoneLabel = "(646) 504-4236";
+const consultationHref =
+  process.env.NEXT_PUBLIC_CALENDAR_URL ||
+  `mailto:${contactEmail}?subject=Free%20consultation`;
 
 export function Footer() {
-  const { user } = useUser();
-  const isAdmin = user?.publicMetadata?.role === "admin";
+  const { isSignedIn } = useUser();
 
   return (
     <footer className="border-t bg-muted/25 px-4 py-10 sm:px-6 lg:px-8">
       <div className="mx-auto grid max-w-6xl gap-8 md:grid-cols-3">
         <div>
-          <p className="font-semibold">Ben Tzion Elchonen</p>
+          <p className="font-semibold">Built with AI by Ben Elchonen — Actualizer</p>
           <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
-            Practical AI systems for nonprofits and regulated operators.
+            We outfit your business for AI. Healthcare, legal, operations.
           </p>
           <p className="mt-3 text-sm text-muted-foreground">Detroit, MI</p>
+          <Link
+            href={consultationHref}
+            className="mt-4 inline-flex w-fit items-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+          >
+            Book a free consultation
+          </Link>
         </div>
 
         <nav aria-label="Footer links" className="space-y-2 text-sm">
@@ -32,14 +40,14 @@ export function Footer() {
           <FooterLink href="/#approach">Approach</FooterLink>
           <FooterLink href="/#services">Services</FooterLink>
           <FooterLink href="/#case-studies">Case Studies</FooterLink>
-          {isAdmin ? <FooterLink href="/admin">Open admin</FooterLink> : null}
+          {isSignedIn ? <FooterLink href="/admin">Open CRM</FooterLink> : null}
         </nav>
 
         <div className="space-y-2 text-sm">
           <p className="font-medium">Contact</p>
           <FooterLink href={`mailto:${contactEmail}`}>{contactEmail}</FooterLink>
           <FooterLink href={linkedInUrl}>LinkedIn</FooterLink>
-          <FooterLink href={calendarUrl}>Book a call</FooterLink>
+          <FooterLink href={`tel:${phoneNumber}`}>{phoneLabel}</FooterLink>
         </div>
       </div>
     </footer>

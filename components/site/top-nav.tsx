@@ -14,14 +14,12 @@ const navLinks = [
   { href: "/#approach", label: "Approach" },
   { href: "/#services", label: "Services" },
   { href: "/#case-studies", label: "Case Studies" },
-  { href: "/#contact", label: "Contact" },
 ];
 
 export function TopNav() {
-  const { isSignedIn, user } = useUser();
+  const { isSignedIn } = useUser();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
-  const isAdmin = user?.publicMetadata?.role === "admin";
 
   useEffect(() => {
     setMounted(true);
@@ -37,42 +35,42 @@ export function TopNav() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/88 backdrop-blur">
-      <div className="mx-auto flex min-h-16 w-full max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-        <Link href="/" className="flex min-w-0 items-center gap-3">
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-md border bg-card font-mono text-sm font-semibold">
-            OB
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold leading-none">
+    <header className="sticky top-0 z-50 border-b border-border bg-background/80 shadow-sm backdrop-blur-md">
+      <div className="mx-auto flex min-h-16 w-full max-w-[1440px] items-center justify-between gap-6 px-4 py-3 sm:px-6">
+        <div className="flex min-w-0 items-center gap-8">
+          <Link href="/" className="shrink-0">
+            <span className="font-heading text-xl font-bold tracking-tight text-primary">
               Open Brain
-            </p>
-            <p className="mt-1 truncate text-xs text-muted-foreground">
-              RAG chatbot CRM
-            </p>
-          </div>
-        </Link>
+            </span>
+          </Link>
+          <nav
+            aria-label="Primary navigation"
+            className="hidden items-center gap-6 md:flex"
+          >
+            {navLinks.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="label-caps text-on-surface-variant transition-colors hover:text-primary"
+              >
+                {link.label}
+              </Link>
+            ))}
+            {isSignedIn ? (
+              <Link
+                href="/admin"
+                className="label-caps text-on-surface-variant transition-colors hover:text-primary"
+              >
+                CRM
+              </Link>
+            ) : null}
+          </nav>
+        </div>
 
-        <nav
-          aria-label="Primary navigation"
-          className="hidden items-center gap-1 lg:flex"
-        >
-          {navLinks.map((link) => (
-            <Button key={link.href} asChild variant="ghost" size="sm">
-              <Link href={link.href}>{link.label}</Link>
-            </Button>
-          ))}
-          {isAdmin ? (
-            <Button asChild variant="ghost" size="sm">
-              <Link href="/admin">Admin</Link>
-            </Button>
-          ) : null}
-        </nav>
-
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon"
             aria-label="Copy portfolio link"
             onClick={() => void copyPortfolioLink()}
@@ -81,7 +79,7 @@ export function TopNav() {
           </Button>
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon"
             aria-label="Toggle dark mode"
             onClick={() =>
@@ -98,8 +96,8 @@ export function TopNav() {
             <UserButton />
           ) : (
             <SignInButton mode="modal">
-              <Button type="button" variant="outline" size="sm">
-                Sign in
+              <Button type="button" className="label-caps">
+                Get Started
               </Button>
             </SignInButton>
           )}
@@ -107,7 +105,7 @@ export function TopNav() {
       </div>
       <nav
         aria-label="Mobile navigation"
-        className="flex gap-1 overflow-x-auto border-t px-4 py-2 lg:hidden"
+        className="flex gap-1 overflow-x-auto border-t border-border px-4 py-2 md:hidden"
       >
         {navLinks.map((link) => (
           <Link
@@ -118,12 +116,12 @@ export function TopNav() {
             {link.label}
           </Link>
         ))}
-        {isAdmin ? (
+        {isSignedIn ? (
           <Link
             href="/admin"
             className="shrink-0 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
           >
-            Admin
+            CRM
           </Link>
         ) : null}
       </nav>

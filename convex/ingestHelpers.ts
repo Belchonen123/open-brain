@@ -23,6 +23,8 @@ export const _insertChunks = internalMutation({
     ),
   },
   handler: async (ctx, args) => {
+    const document = await ctx.db.get(args.documentId);
+    const audienceLevel = document?.audienceLevel ?? "general";
     const existingChunks = await ctx.db
       .query("chunks")
       .withIndex("by_document", (q) => q.eq("documentId", args.documentId))
@@ -38,6 +40,7 @@ export const _insertChunks = internalMutation({
           text: chunk.text,
           tokenCount: chunk.tokenCount,
           embedding: chunk.embedding,
+          audienceLevel,
         }),
       ),
     );

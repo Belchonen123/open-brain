@@ -1,7 +1,8 @@
-import { v } from "convex/values";
+import { ConvexError, v } from "convex/values";
 import { paginationOptsValidator } from "convex/server";
 import { internal } from "./_generated/api";
-import { mutation, query } from "./_generated/server";
+import { type MutationCtx, mutation, query } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { requireAdmin } from "./lib/auth";
 import { seedDocuments } from "./seed";
 
@@ -30,6 +31,7 @@ export const createFromUpload = mutation({
       chunkCount: 0,
       tokenCount: 0,
       tags: [],
+      audienceLevel: "general",
     });
 
     await ctx.scheduler.runAfter(0, internal.ingest.processDocument, {
@@ -59,6 +61,34 @@ export const listForCurrentSession = query({
       .withIndex("by_uploader", (q) => q.eq("uploadedBy", identity.subject))
       .order("desc")
       .collect();
+  },
+});
+
+export const listRecentUploads = query({
+  args: {
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const limit = Math.min(args.limit ?? 10, 25);
+
+    return await ctx.db
+      .query("documents")
+      .withIndex("by_sourceType", (q) => q.eq("sourceType", "upload"))
+      .order("desc")
+      .take(limit);
+  },
+});
+
+export const listByIds = query({
+  args: {
+    documentIds: v.array(v.id("documents")),
+  },
+  handler: async (ctx, args) => {
+    const documents = await Promise.all(
+      args.documentIds.map((documentId) => ctx.db.get(documentId)),
+    );
+
+    return documents.filter((document) => document !== null);
   },
 });
 
@@ -168,14 +198,54 @@ export const deleteDocument = mutation({
   handler: async (ctx, args) => {
     await requireAdmin(ctx);
 
-    const chunks = await ctx.db
-      .query("chunks")
-      .withIndex("by_document", (q) => q.eq("documentId", args.documentId))
-      .collect();
-
-    await Promise.all(chunks.map((chunk) => ctx.db.delete(chunk._id)));
-    await ctx.db.delete(args.documentId);
+    await deleteDocumentAndChunks(ctx, args.documentId);
 
     return args.documentId;
   },
 });
+
+export const deleteOwnUpload = mutation({
+  args: {
+    documentId: v.id("documents"),
+  },
+  handler: async (ctx, args) => {
+    const identity = await ctx.auth.getUserIdentity();
+
+    if (!identity) {
+      throw new ConvexError("Sign in to remove uploaded documents.");
+    }
+
+    const document = await ctx.db.get(args.documentId);
+
+    if (!document) {
+      throw new ConvexError("Document not found.");
+    }
+
+    const isUploader = document.uploadedBy === identity.subject;
+
+    if (!isUploader) {
+      throw new ConvexError("Forbidden");
+    }
+
+    if (document.sourceType !== "upload") {
+      throw new ConvexError("Only uploaded documents can be removed here.");
+    }
+
+    await deleteDocumentAndChunks(ctx, args.documentId);
+
+    return args.documentId;
+  },
+});
+
+async function deleteDocumentAndChunks(
+  ctx: MutationCtx,
+  documentId: Id<"documents">,
+) {
+  const chunks = await ctx.db
+    .query("chunks")
+    .withIndex("by_document", (q) => q.eq("documentId", documentId))
+    .collect();
+
+  await Promise.all(chunks.map((chunk) => ctx.db.delete(chunk._id)));
+  await ctx.db.delete(documentId);
+}

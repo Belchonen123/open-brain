@@ -12,4 +12,14 @@ crons.interval(
   {},
 );
 
+crons.daily(
+  "daily lead digest",
+  {
+    hourUTC: 13,
+    minuteUTC: 0,
+  },
+  internal.notifications.dailyDigest,
+  {},
+);
+
 export default crons;

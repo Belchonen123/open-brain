@@ -8,10 +8,12 @@ import type { Id } from "@/convex/_generated/dataModel";
 
 const DEBOUNCE_MS = 250;
 const MIN_WORDS = 3;
+type AudienceMode = "auto" | "basic" | "technical";
 
 export function useLiveRetrieval(
   composerText: string,
   conversationId: Id<"conversations"> | undefined,
+  audienceMode: AudienceMode = "auto",
 ) {
   const hybridSearch = useAction(api.retrieval.hybridSearch);
   const abortRef = useRef<AbortController | null>(null);
@@ -37,6 +39,7 @@ export function useLiveRetrieval(
         k: 8,
         conversationId,
         isPartial: true,
+        audienceMode,
       }).catch((error) => {
         if (!controller.signal.aborted) {
           console.error("Live retrieval failed.", error);
@@ -48,7 +51,7 @@ export function useLiveRetrieval(
       controller.abort();
       window.clearTimeout(timeoutId);
     };
-  }, [composerText, conversationId, hybridSearch]);
+  }, [audienceMode, composerText, conversationId, hybridSearch]);
 }
 
 function countWords(text: string) {

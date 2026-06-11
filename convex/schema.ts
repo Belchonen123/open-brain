@@ -1,6 +1,8 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 
+import { leadStatusValidator } from "./leadStatus";
+
 export default defineSchema({
   documents: defineTable({
     title: v.string(),
@@ -17,9 +19,16 @@ export default defineSchema({
     chunkCount: v.number(),
     tokenCount: v.number(),
     tags: v.array(v.string()),
+    audienceLevel: v.optional(
+      v.union(v.literal("basic"), v.literal("technical"), v.literal("general")),
+    ),
+    contentHash: v.optional(v.string()),
   })
     .index("by_status", ["status"])
-    .index("by_uploader", ["uploadedBy"]),
+    .index("by_uploader", ["uploadedBy"])
+    .index("by_sourceType", ["sourceType"])
+    .index("by_audienceLevel", ["audienceLevel"])
+    .index("by_contentHash", ["contentHash"]),
 
   chunks: defineTable({
     documentId: v.id("documents"),
@@ -27,16 +36,19 @@ export default defineSchema({
     text: v.string(),
     tokenCount: v.number(),
     embedding: v.array(v.float64()),
+    audienceLevel: v.optional(
+      v.union(v.literal("basic"), v.literal("technical"), v.literal("general")),
+    ),
   })
     .index("by_document", ["documentId"])
     .vectorIndex("by_embedding", {
       vectorField: "embedding",
       dimensions: 1024,
-      filterFields: ["documentId"],
+      filterFields: ["documentId", "audienceLevel"],
     })
     .searchIndex("by_text", {
       searchField: "text",
-      filterFields: ["documentId"],
+      filterFields: ["documentId", "audienceLevel"],
     }),
 
   conversations: defineTable({
@@ -44,6 +56,7 @@ export default defineSchema({
     userId: v.optional(v.string()),
     title: v.optional(v.string()),
     lastMessageAt: v.number(),
+    source: v.optional(v.string()),
   })
     .index("by_session", ["sessionId"])
     .index("by_user", ["userId"])
@@ -88,17 +101,15 @@ export default defineSchema({
     nextFollowUpAt: v.optional(v.number()),
     assignedTo: v.optional(v.string()),
     tags: v.optional(v.array(v.string())),
-    status: v.union(
-      v.literal("new"),
-      v.literal("contacted"),
-      v.literal("qualified"),
-      v.literal("closed"),
-    ),
+    status: leadStatusValidator,
     score: v.number(),
+    source: v.optional(v.string()),
+    lastAlertAt: v.optional(v.number()),
   })
     .index("by_conversation", ["conversationId"])
     .index("by_status", ["status"])
-    .index("by_email", ["email"]),
+    .index("by_email", ["email"])
+    .index("by_source", ["source"]),
 
   retrievalEvents: defineTable({
     conversationId: v.id("conversations"),
@@ -116,6 +127,12 @@ export default defineSchema({
     ),
     createdAt: v.number(),
     latencyMs: v.number(),
+    audienceMode: v.optional(
+      v.union(v.literal("auto"), v.literal("basic"), v.literal("technical")),
+    ),
+    resolvedAudienceLevel: v.optional(
+      v.union(v.literal("basic"), v.literal("technical")),
+    ),
   })
     .index("by_conversation", ["conversationId"])
     .index("by_creationTime", ["createdAt"]),

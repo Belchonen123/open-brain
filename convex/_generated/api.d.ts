@@ -8,8 +8,10 @@
  * @module
  */
 
+import type * as adminData from "../adminData.js";
 import type * as chat from "../chat.js";
 import type * as contact from "../contact.js";
+import type * as corpus from "../corpus.js";
 import type * as crm from "../crm.js";
 import type * as crmHelpers from "../crmHelpers.js";
 import type * as crons from "../crons.js";
@@ -17,10 +19,14 @@ import type * as documents from "../documents.js";
 import type * as ingest from "../ingest.js";
 import type * as ingestHelpers from "../ingestHelpers.js";
 import type * as leadDetails from "../leadDetails.js";
+import type * as leadScoring from "../leadScoring.js";
+import type * as leadStatus from "../leadStatus.js";
 import type * as leads from "../leads.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_queryExpansion from "../lib/queryExpansion.js";
+import type * as migrations from "../migrations.js";
+import type * as notifications from "../notifications.js";
 import type * as pendingWrites from "../pendingWrites.js";
 import type * as retrieval from "../retrieval.js";
 import type * as seed from "../seed.js";
@@ -32,8 +38,10 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  adminData: typeof adminData;
   chat: typeof chat;
   contact: typeof contact;
+  corpus: typeof corpus;
   crm: typeof crm;
   crmHelpers: typeof crmHelpers;
   crons: typeof crons;
@@ -41,10 +49,14 @@ declare const fullApi: ApiFromModules<{
   ingest: typeof ingest;
   ingestHelpers: typeof ingestHelpers;
   leadDetails: typeof leadDetails;
+  leadScoring: typeof leadScoring;
+  leadStatus: typeof leadStatus;
   leads: typeof leads;
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;
   "lib/queryExpansion": typeof lib_queryExpansion;
+  migrations: typeof migrations;
+  notifications: typeof notifications;
   pendingWrites: typeof pendingWrites;
   retrieval: typeof retrieval;
   seed: typeof seed;

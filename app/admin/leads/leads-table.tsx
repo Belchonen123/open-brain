@@ -43,18 +43,20 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import {
+  LEAD_STATUSES,
+  statusBadgeClass,
+  statusLabel as leadStatusLabel,
+} from "@/convex/leadStatus";
 
 type Lead = Doc<"leads"> & { activityCount?: number };
 type LeadStatus = Lead["status"];
 type LeadFilter = LeadStatus | "all";
 
-const leadStatuses = ["new", "contacted", "qualified", "closed"] as const;
+const leadStatuses = LEAD_STATUSES;
 const leadFilters: Array<{ label: string; value: LeadFilter }> = [
   { label: "All", value: "all" },
-  { label: "New", value: "new" },
-  { label: "Contacted", value: "contacted" },
-  { label: "Qualified", value: "qualified" },
-  { label: "Closed", value: "closed" },
+  ...LEAD_STATUSES.map((status) => ({ label: leadStatusLabel(status), value: status })),
 ];
 
 const editableFields = [
@@ -72,6 +74,7 @@ type LeadDraft = Record<(typeof editableFields)[number]["key"], string>;
 export function LeadsTable() {
   const router = useRouter();
   const [statusFilter, setStatusFilter] = useState<LeadFilter>("all");
+  const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const [selectedLeadId, setSelectedLeadId] = useState<Id<"leads"> | null>(
     null,
@@ -83,6 +86,15 @@ export function LeadsTable() {
       : { status: statusFilter, limit: 100 },
   );
 
+  const sourceOptions = useMemo(() => {
+    if (!leads) return ["all"] as string[];
+    const set = new Set<string>(["all"]);
+    for (const lead of leads as Lead[]) {
+      set.add(lead.source ?? "direct");
+    }
+    return Array.from(set);
+  }, [leads]);
+
   const filteredLeads = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
 
@@ -90,16 +102,19 @@ export function LeadsTable() {
       return [];
     }
 
-    if (!normalizedSearch) {
-      return leads;
-    }
-
-    return leads.filter((lead: Lead) =>
-      [lead.name, lead.email, lead.company]
+    return (leads as Lead[]).filter((lead) => {
+      if (
+        sourceFilter !== "all" &&
+        (lead.source ?? "direct") !== sourceFilter
+      ) {
+        return false;
+      }
+      if (!normalizedSearch) return true;
+      return [lead.name, lead.email, lead.company]
         .filter(Boolean)
-        .some((value) => value!.toLowerCase().includes(normalizedSearch)),
-    );
-  }, [leads, search]);
+        .some((value) => value!.toLowerCase().includes(normalizedSearch));
+    });
+  }, [leads, search, sourceFilter]);
 
   const selectedLead =
     leads?.find((lead: Lead) => lead._id === selectedLeadId) ?? null;
@@ -123,18 +138,38 @@ export function LeadsTable() {
             </CardDescription>
           </div>
           <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div className="flex flex-wrap gap-2">
-              {leadFilters.map((filter) => (
-                <Button
-                  key={filter.value}
-                  type="button"
-                  variant={statusFilter === filter.value ? "secondary" : "outline"}
-                  size="sm"
-                  onClick={() => setStatusFilter(filter.value)}
-                >
-                  {filter.label}
-                </Button>
-              ))}
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap gap-2">
+                {leadFilters.map((filter) => (
+                  <Button
+                    key={filter.value}
+                    type="button"
+                    variant={
+                      statusFilter === filter.value ? "secondary" : "outline"
+                    }
+                    size="sm"
+                    onClick={() => setStatusFilter(filter.value)}
+                  >
+                    {filter.label}
+                  </Button>
+                ))}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-medium uppercase text-muted-foreground">
+                  Source
+                </span>
+                {sourceOptions.map((source) => (
+                  <Button
+                    key={source}
+                    type="button"
+                    variant={sourceFilter === source ? "secondary" : "outline"}
+                    size="sm"
+                    onClick={() => setSourceFilter(source)}
+                  >
+                    {source === "all" ? "All" : source}
+                  </Button>
+                ))}
+              </div>
             </div>
             <div className="relative w-full xl:w-80">
               <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -158,6 +193,7 @@ export function LeadsTable() {
                 <TableHead>Project type</TableHead>
                 <TableHead>Budget</TableHead>
                 <TableHead>Score</TableHead>
+                <TableHead>Source</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead>Last activity</TableHead>
                 <TableHead>Next follow-up</TableHead>
@@ -180,7 +216,7 @@ export function LeadsTable() {
                 ))
               ) : (
                 <TableRow>
-                  <TableCell colSpan={13} className="h-40">
+                  <TableCell colSpan={14} className="h-40">
                     <div className="flex flex-col items-center justify-center rounded-md border border-dashed p-6 text-center">
                       <p className="font-medium">
                         {search || statusFilter !== "all"
@@ -228,7 +264,7 @@ function LeadTableSkeleton() {
     <>
       {Array.from({ length: 6 }).map((_, index) => (
         <TableRow key={index}>
-          {Array.from({ length: 12 }).map((__, cellIndex) => (
+          {Array.from({ length: 13 }).map((__, cellIndex) => (
             <TableCell key={cellIndex}>
               <Skeleton
                 className={cn(
@@ -276,6 +312,9 @@ function LeadRow({
       <TableCell>{empty(lead.budgetSignal)}</TableCell>
       <TableCell>
         <ScoreBadge score={lead.score} />
+      </TableCell>
+      <TableCell>
+        <Badge variant="outline">{lead.source ?? "direct"}</Badge>
       </TableCell>
       <TableCell onClick={(event) => event.stopPropagation()}>
         <StatusDropdown leadId={lead._id} status={lead.status} />
@@ -344,7 +383,12 @@ function StatusDropdown({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className={cn("gap-1", statusBadgeClass(status))}
+        >
           {statusLabel(status)}
           <ChevronDown className="size-3.5" />
         </Button>
@@ -580,7 +624,11 @@ function FollowUpBadge({
     return <span className="text-muted-foreground">-</span>;
   }
 
-  const overdue = timestamp < Date.now() && status !== "closed";
+  const overdue =
+    timestamp < Date.now() &&
+    status !== "closed_won" &&
+    status !== "closed_lost" &&
+    status !== "closed";
 
   return (
     <Badge
@@ -620,7 +668,7 @@ function empty(value?: string) {
 }
 
 function statusLabel(status: LeadStatus) {
-  return status.charAt(0).toUpperCase() + status.slice(1);
+  return leadStatusLabel(status);
 }
 
 function formatDate(timestamp: number) {

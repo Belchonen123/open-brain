@@ -1,13 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { internalQuery } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-
-const leadStatusValidator = v.union(
-  v.literal("new"),
-  v.literal("contacted"),
-  v.literal("qualified"),
-  v.literal("closed"),
-);
+import { leadStatusValidator } from "./leadStatus";
 
 const MAX_LEAD_LIMIT = 25;
 const DEFAULT_LEAD_LIMIT = 10;
@@ -207,8 +201,10 @@ export const summarizeLeadActivity = internalQuery({
 
     return {
       newLeads: recentLeads.filter((lead) => lead.status === "new").length,
-      qualifiedLeads: recentLeads.filter(
-        (lead) => lead.status === "qualified",
+      qualifiedLeads: recentLeads.filter((lead) =>
+        ["consult_booked", "consult_done", "pilot", "implementation", "partner", "closed_won", "qualified"].includes(
+          lead.status,
+        ),
       ).length,
       totalConversations: conversations.length,
       topInterests: Array.from(interestCounts.entries())

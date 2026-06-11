@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export function MetricsDashboard() {
   const metrics = useQuery(api.retrieval.metrics30Days);
+  const leadsBySource = useQuery(api.retrieval.leadsBySource30Days);
   const totals = metrics?.totals;
 
   return (
@@ -110,6 +111,38 @@ export function MetricsDashboard() {
           fill="var(--chart-2)"
         />
       </div>
+
+      <Card className="border-border/80 shadow-none">
+        <CardHeader>
+          <CardTitle>Leads by source</CardTitle>
+          <CardDescription>
+            New leads in the last 30 days, attributed via the ?ref= param.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {leadsBySource ? (
+            leadsBySource.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No leads captured in the last 30 days yet.
+              </p>
+            ) : (
+              <div className="h-72">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={leadsBySource}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                    <XAxis dataKey="source" tickLine={false} axisLine={false} />
+                    <YAxis tickLine={false} axisLine={false} allowDecimals={false} />
+                    <Tooltip />
+                    <Bar dataKey="count" fill="var(--chart-3)" radius={[4, 4, 0, 0]} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )
+          ) : (
+            <Skeleton className="h-72 w-full" />
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

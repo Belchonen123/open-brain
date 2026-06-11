@@ -1,25 +1,39 @@
 "use client";
 
+import { useClerk, useUser } from "@clerk/nextjs";
 import { motion } from "framer-motion";
 import {
   ArrowDown,
+  ArrowUpRight,
   Bot,
   Building2,
+  CalendarClock,
+  Cpu,
+  CalendarCheck,
   GitBranch,
+  FileUp,
+  Gauge,
+  Menu,
   Mic,
   Network,
   Rocket,
   ShieldCheck,
   Sparkles,
+  UsersRound,
   Workflow,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
 
 import { caseStudies } from "@/lib/case-studies";
+import { trackEvent } from "@/lib/analytics";
+import { cn } from "@/lib/utils";
 import { CitationHighlightProvider } from "@/components/chat/citation-highlight-context";
 import { ChatConsole } from "@/components/chat/chat-console";
+import { CrmCapturePanel } from "@/components/chat/crm-capture-panel";
 import { RetrievalPanel } from "@/components/chat/retrieval-panel";
-import { ContactSection } from "@/components/site/contact-section";
+import { PortfolioSidebar } from "@/components/site/portfolio-sidebar";
+import { DocumentUploader } from "@/components/upload/document-uploader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -30,9 +44,16 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+
+const CONSULTATION_HREF =
+  process.env.NEXT_PUBLIC_CALENDAR_URL ||
+  `mailto:${process.env.NEXT_PUBLIC_OPERATOR_EMAIL || "ben@actualizer.ai"}?subject=Free%20consultation`;
 
 export function HomeHero() {
+  const router = useRouter();
+  const { isLoaded, isSignedIn } = useUser();
+  const { openSignIn } = useClerk();
+
   const askBot = (prompt: string) => {
     focusChat();
     window.dispatchEvent(
@@ -52,77 +73,84 @@ export function HomeHero() {
     }, 450);
   };
 
+  const focusUploader = () => {
+    document
+      .getElementById("rag-upload")
+      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
+  const openCrmDashboard = () => {
+    if (!isLoaded) {
+      return;
+    }
+
+    if (!isSignedIn) {
+      openSignIn();
+      return;
+    }
+
+    router.push("/admin/leads");
+  };
+
   return (
     <CitationHighlightProvider>
-      <main className="min-h-screen bg-background text-foreground">
-        <section className="hero-grid relative isolate flex min-h-[85vh] overflow-hidden border-b">
-          <div className="mx-auto grid w-full max-w-[1600px] gap-8 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,3fr)_minmax(360px,2fr)] lg:px-8">
-            <div id="chat-showcase" className="min-w-0 space-y-4">
-              <HeroPanels />
+      <HomeShell focusChat={focusChat} focusUploader={focusUploader}>
+
+        <OfferLadder />
+
+        <section id="crm" className="scroll-mt-28 border-b px-4 py-16 sm:px-6 lg:px-8">
+          <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-[0.85fr_1.15fr] lg:items-start">
+            <div>
+              <Badge variant="outline">CRM</Badge>
+              <h2 className="mt-4 text-3xl font-semibold tracking-tight">
+                The chatbot is also a lightweight lead capture CRM.
+              </h2>
+              <p className="mt-4 text-sm leading-7 text-muted-foreground">
+                When visitors share a name, organization, contact details, or
+                project interest, the operator dashboard turns that conversation
+                into a lead record with scoring, status, follow-up fields,
+                activities, and audit history.
+              </p>
+              <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+                <Button
+                  type="button"
+                  className="gap-2"
+                  onClick={openCrmDashboard}
+                >
+                  Open CRM dashboard
+                  <ArrowUpRight className="size-4" />
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="gap-2"
+                  onClick={() =>
+                    askBot(
+                      "I am Sarah from Hope Foundation. We need help automating intake follow-up and our budget is around $5k.",
+                    )
+                  }
+                >
+                  Try lead capture
+                  <UsersRound className="size-4" />
+                </Button>
+              </div>
             </div>
 
-            <motion.div
-              className="flex min-w-0 flex-col justify-center gap-7 pb-8 pt-2 lg:pb-12 lg:pt-0"
-              initial={{ opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.55, ease: "easeOut" }}
-            >
-              <Badge variant="secondary" className="w-fit gap-1.5">
-                <Sparkles className="size-3.5" />
-                Live RAG portfolio demo
-              </Badge>
-
-              <div className="space-y-5">
-                <h1 className="max-w-3xl text-5xl font-semibold leading-[1.02] tracking-tight text-balance sm:text-6xl lg:text-7xl">
-                  Watch RAG happen in real time.
-                </h1>
-                <p className="max-w-2xl text-lg leading-8 text-muted-foreground">
-                  Speak or type. See the system retrieve, rank, and cite -
-                  live. Built by Ben Tzion Elchonen with Convex, Claude, and
-                  OpenAI embeddings.
-                </p>
-              </div>
-
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <Button
-                  size="lg"
-                  className="min-h-11 gap-2"
-                  onClick={focusChat}
-                >
-                  Talk to it now
-                  <Bot className="size-4" />
-                </Button>
-                <Button
-                  size="lg"
-                  variant="outline"
-                  className="min-h-11 gap-2"
-                  asChild
-                >
-                  <a href="#architecture">
-                    See how it&apos;s built
-                    <ArrowDown className="size-4" />
-                  </a>
-                </Button>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-3">
-                <SignalCard
-                  icon={<Network className="size-4" />}
-                  label="Retrieves"
-                  value="Hybrid search"
-                />
-                <SignalCard
-                  icon={<GitBranch className="size-4" />}
-                  label="Ranks"
-                  value="Live scoring"
-                />
-                <SignalCard
-                  icon={<Bot className="size-4" />}
-                  label="Answers"
-                  value="Cited chat"
-                />
-              </div>
-            </motion.div>
+            <div className="grid gap-4 md:grid-cols-2">
+              {crmHighlights.map((item) => (
+                <Card key={item.title} className="border-border/80 shadow-none">
+                  <CardContent className="p-5">
+                    <div className="flex size-9 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                      {item.icon}
+                    </div>
+                    <h3 className="mt-4 font-semibold">{item.title}</h3>
+                    <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                      {item.description}
+                    </p>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -347,64 +375,355 @@ export function HomeHero() {
             </div>
           </div>
         </section>
-        <ContactSection />
-      </main>
+      </HomeShell>
     </CitationHighlightProvider>
   );
 }
 
-function HeroPanels() {
-  const isPhone = useIsPhone();
-  const [activePanel, setActivePanel] = useState<"chat" | "retrieval">("chat");
-
-  if (isPhone) {
-    return (
-      <Tabs
-        value={activePanel}
-        onValueChange={(value) => setActivePanel(value as "chat" | "retrieval")}
-        className="min-w-0"
-      >
-        <TabsList className="grid h-11 w-full grid-cols-2">
-          <TabsTrigger value="chat" className="min-h-10">
-            Chat
-          </TabsTrigger>
-          <TabsTrigger value="retrieval" className="min-h-10">
-            Retrieval
-          </TabsTrigger>
-        </TabsList>
-        <div className="mt-3">
-          {activePanel === "chat" ? (
-            <ChatConsole className="h-[72vh] min-h-[560px]" />
-          ) : (
-            <RetrievalPanel className="h-[72vh] min-h-[560px]" />
-          )}
-        </div>
-      </Tabs>
-    );
-  }
+function HomeShell({
+  children,
+  focusChat,
+  focusUploader,
+}: {
+  children: ReactNode;
+  focusChat: () => void;
+  focusUploader: () => void;
+}) {
+  const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
-    <div className="grid min-h-0 gap-4 lg:grid-rows-[minmax(420px,52vh)_minmax(260px,28vh)]">
-      <ChatConsole className="h-[620px] lg:h-full" />
-      <RetrievalPanel className="h-[420px] lg:h-full" />
+    <div className="app-canvas min-h-screen text-foreground">
+      <div className="mx-auto flex w-full max-w-[1600px]">
+        <PortfolioSidebar open={sidebarOpen} />
+        <main className="min-w-0 flex-1">
+          <section className="hero-grid relative isolate border-b">
+            <ChatFirstHero
+              focusChat={focusChat}
+              focusUploader={focusUploader}
+              sidebarOpen={sidebarOpen}
+              onToggleSidebar={() => setSidebarOpen((v) => !v)}
+            />
+          </section>
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
 
-function useIsPhone() {
-  const [isPhone, setIsPhone] = useState(false);
+type PanelKey = "intro" | "retrieval" | "crm" | "upload" | "stats";
 
-  useEffect(() => {
-    const query = window.matchMedia("(max-width: 639px)");
-    const update = () => setIsPhone(query.matches);
+const PANEL_LABELS: Record<PanelKey, string> = {
+  intro: "Intro",
+  retrieval: "Retrieval",
+  crm: "CRM capture",
+  upload: "Add docs",
+  stats: "Stats",
+};
 
-    update();
-    query.addEventListener("change", update);
+function ChatFirstHero({
+  focusChat,
+  focusUploader,
+  sidebarOpen,
+  onToggleSidebar,
+}: {
+  focusChat: () => void;
+  focusUploader: () => void;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+}) {
+  const [openPanel, setOpenPanel] = useState<PanelKey | null>(null);
 
-    return () => query.removeEventListener("change", update);
-  }, []);
+  const toggle = (key: PanelKey) => {
+    setOpenPanel((current) => (current === key ? null : key));
+    if (key === "upload") {
+      window.setTimeout(focusUploader, 50);
+    }
+  };
 
-  return isPhone;
+  const panelIcons: Record<PanelKey, ReactNode> = {
+    intro: <Sparkles className="size-3.5" />,
+    retrieval: <Network className="size-3.5" />,
+    crm: <UsersRound className="size-3.5" />,
+    upload: <FileUp className="size-3.5" />,
+    stats: <Gauge className="size-3.5" />,
+  };
+
+  return (
+    <div
+      id="chat-showcase"
+      className="relative flex min-h-[calc(100vh-4rem)] w-full flex-col bg-surface-lowest/60 p-3 sm:p-5 lg:p-6"
+    >
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 w-8 px-0"
+            onClick={onToggleSidebar}
+            aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
+            aria-pressed={sidebarOpen}
+          >
+            <Menu className="size-4" />
+          </Button>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-primary label-caps">
+            <Bot className="size-3.5" />
+            O.Ben
+          </span>
+          <Button size="sm" className="gap-2" asChild>
+            <a
+              href={CONSULTATION_HREF}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => trackEvent("consult_cta_clicked", { section: "toolbar" })}
+            >
+              <CalendarCheck className="size-4" />
+              Book a free consultation
+            </a>
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(Object.keys(PANEL_LABELS) as PanelKey[]).map((key) => (
+            <Button
+              key={key}
+              type="button"
+              size="sm"
+              variant={openPanel === key ? "default" : "outline"}
+              className="h-8 gap-1.5 px-3 text-xs"
+              onClick={() => toggle(key)}
+              aria-pressed={openPanel === key}
+            >
+              {panelIcons[key]}
+              {PANEL_LABELS[key]}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      <motion.div
+        className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_minmax(0,420px)]"
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: "easeOut" }}
+      >
+        <ChatConsole className="h-[min(78vh,820px)] min-h-[560px]" />
+        {openPanel && (
+          <aside className="min-w-0 overflow-y-auto rounded-2xl border border-border bg-card/80 p-4 shadow-sm">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-sm font-semibold">{PANEL_LABELS[openPanel]}</h2>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                onClick={() => setOpenPanel(null)}
+              >
+                Close
+              </Button>
+            </div>
+            {openPanel === "intro" && <IntroPanel focusChat={focusChat} />}
+            {openPanel === "retrieval" && <RetrievalPanel className="h-[60vh] min-h-[420px]" />}
+            {openPanel === "crm" && <CrmCapturePanel />}
+            {openPanel === "upload" && (
+              <div id="rag-upload">
+                <DocumentUploader />
+              </div>
+            )}
+            {openPanel === "stats" && <InferenceStatsCard />}
+          </aside>
+        )}
+      </motion.div>
+    </div>
+  );
+}
+
+const offerTiers = [
+  {
+    name: "Free Consultation",
+    tagline: "30 minutes. We find the leak.",
+    cta: "Book the call",
+  },
+  {
+    name: "Paid Pilot",
+    tagline: "Fixed fee, fixed scope, two weeks.",
+    cta: "Scope a pilot",
+  },
+  {
+    name: "Implementation",
+    tagline:
+      "Intake automation, billing reconciliation, document generation, voice agents.",
+    cta: "Plan the build",
+  },
+  {
+    name: "Partnership",
+    tagline: "By invitation, after a successful engagement.",
+    cta: "Ask about partnership",
+  },
+];
+
+function OfferLadder() {
+  return (
+    <section
+      id="offers"
+      className="scroll-mt-28 border-b px-4 py-16 sm:px-6 lg:px-8"
+    >
+      <div className="mx-auto max-w-6xl space-y-8">
+        <div className="max-w-2xl">
+          <Badge variant="outline">Offers</Badge>
+          <h2 className="mt-4 text-3xl font-semibold tracking-tight">
+            Four ways to work together.
+          </h2>
+          <p className="mt-3 text-sm leading-7 text-muted-foreground">
+            Start with the free consultation. Everything after is fixed-scope,
+            operator-grade, and built to ship.
+          </p>
+        </div>
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          {offerTiers.map((tier) => (
+            <Card key={tier.name} className="flex border-border/80 shadow-none">
+              <CardContent className="flex flex-1 flex-col gap-4 p-5">
+                <h3 className="font-semibold leading-6">{tier.name}</h3>
+                <p className="flex-1 text-sm leading-6 text-muted-foreground">
+                  {tier.tagline}
+                </p>
+                <Button size="sm" className="w-fit gap-2" asChild>
+                  <a
+                    href={CONSULTATION_HREF}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={() =>
+                      trackEvent("tier_card_clicked", { tier: tier.name })
+                    }
+                  >
+                    {tier.cta}
+                    <CalendarCheck className="size-4" />
+                  </a>
+                </Button>
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function IntroPanel({ focusChat }: { focusChat: () => void }) {
+  return (
+    <div className="space-y-4">
+      <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-primary label-caps">
+        <Sparkles className="size-3.5" />
+        Actualizer · AI for operators
+      </span>
+      <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance">
+        We outfit your business for AI.
+      </h1>
+      <p className="text-sm leading-6 text-muted-foreground">
+        15 years operating regulated businesses — now building AI systems for
+        healthcare, legal, and operations. Everything on this site was built
+        with AI. You&apos;re talking to it.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" className="gap-2" asChild>
+          <a
+            href={CONSULTATION_HREF}
+            target="_blank"
+            rel="noreferrer"
+            onClick={() => trackEvent("consult_cta_clicked", { section: "intro" })}
+          >
+            <CalendarCheck className="size-4" />
+            Book a free consultation
+          </a>
+        </Button>
+        <Button size="sm" variant="outline" className="gap-2" onClick={focusChat}>
+          Talk to O.Ben
+          <Bot className="size-4" />
+        </Button>
+        <Button size="sm" variant="outline" className="gap-2" asChild>
+          <a href="#offers">
+            See offers
+            <ArrowDown className="size-4" />
+          </a>
+        </Button>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-3">
+        <SignalCard
+          icon={<Network className="size-4" />}
+          label="Retrieves"
+          value="Hybrid search"
+        />
+        <SignalCard
+          icon={<GitBranch className="size-4" />}
+          label="Ranks"
+          value="Live scoring"
+        />
+        <SignalCard
+          icon={<Bot className="size-4" />}
+          label="Answers"
+          value="Cited chat"
+        />
+      </div>
+    </div>
+  );
+}
+
+function InferenceStatsCard() {
+  return (
+    <div className="flex flex-col gap-6 rounded-2xl border border-border bg-card p-5 shadow-sm md:flex-row">
+      <div className="flex-1 space-y-3">
+        <div className="flex items-center gap-2 text-primary">
+          <Cpu className="size-4" />
+          <span className="label-caps font-bold text-foreground">
+            Inference Engine
+          </span>
+        </div>
+        {[
+          ["Base Model", "Claude Opus 4.x"],
+          ["Embedding", "1536 · text-embedding-3-small"],
+          ["Vector DB", "Convex Vector Search"],
+        ].map(([label, value], index, arr) => (
+          <div
+            key={label}
+            className={cn(
+              "flex items-center justify-between gap-3 pb-2 text-[13px]",
+              index < arr.length - 1 && "border-b border-border/40",
+            )}
+          >
+            <span className="text-muted-foreground">{label}</span>
+            <span className="font-medium">{value}</span>
+          </div>
+        ))}
+      </div>
+      <div className="hidden w-px bg-gradient-to-b from-transparent via-border to-transparent md:block" />
+      <div className="flex-1 space-y-3">
+        <div className="flex items-center gap-2 text-primary">
+          <Gauge className="size-4" />
+          <span className="label-caps font-bold text-foreground">
+            Retrieval Metrics
+          </span>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="flex-1 rounded-xl bg-muted p-3 text-center">
+            <div className="font-heading text-xl font-bold text-primary">
+              0.82s
+            </div>
+            <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+              Avg Latency
+            </div>
+          </div>
+          <div className="flex-1 rounded-xl bg-muted p-3 text-center">
+            <div className="font-heading text-xl font-bold text-primary">
+              94.2%
+            </div>
+            <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+              Faithfulness
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 const approachItems = [
@@ -425,6 +744,33 @@ const approachItems = [
     description:
       "Connect models to data, permissions, logging, review loops, and dashboards so the system can survive actual use.",
     icon: <Building2 className="size-4" />,
+  },
+];
+
+const crmHighlights = [
+  {
+    title: "Lead records",
+    description:
+      "Captured identity, company, interest, project type, budget signal, status, and score.",
+    icon: <UsersRound className="size-4" />,
+  },
+  {
+    title: "Follow-up workflow",
+    description:
+      "Next follow-up dates, activity timelines, manual notes, and overdue indicators for operators.",
+    icon: <CalendarClock className="size-4" />,
+  },
+  {
+    title: "RAG source management",
+    description:
+      "Workspace tools for uploaded documents, seed content, chunks, reprocessing, and deletion.",
+    icon: <FileUp className="size-4" />,
+  },
+  {
+    title: "Operator metrics",
+    description:
+      "Conversation volume, retrieval events, latency, tokens, and estimated model spend.",
+    icon: <Gauge className="size-4" />,
   },
 ];
 

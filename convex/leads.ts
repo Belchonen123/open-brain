@@ -1,15 +1,11 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { logChange } from "./lib/audit";
 import { requireAdmin } from "./lib/auth";
-
-const leadStatusValidator = v.union(
-  v.literal("new"),
-  v.literal("contacted"),
-  v.literal("qualified"),
-  v.literal("closed"),
-);
+import { leadStatusValidator } from "./leadStatus";
+import { HOT_LEAD_THRESHOLD, scoreLead } from "./leadScoring";
 
 const leadPatchValidator = v.object({
   name: v.optional(v.union(v.string(), v.null())),
@@ -97,6 +93,7 @@ export const upsertFromConversation = mutation({
       const merged = {
         ...pickLeadFields(existing),
         ...sanitizedPatch,
+        status: existing.status,
       };
       const patch = {
         ...sanitizedPatch,
@@ -117,17 +114,23 @@ export const upsertFromConversation = mutation({
         conversationId: args.conversationId,
       });
 
+      maybeAlertHotLead(ctx, before.score, patch.score, existing._id);
+
       return existing._id;
     }
 
     const now = Date.now();
+    const conversation = await ctx.db.get(args.conversationId);
+    const source = conversation?.source;
+    const initialScore = scoreLead({ ...sanitizedPatch, status: "new" });
     const leadId = await ctx.db.insert("leads", {
       conversationId: args.conversationId,
       ...sanitizedPatch,
       status: "new",
-      score: scoreLead(sanitizedPatch),
+      score: initialScore,
       lastActivityAt: now,
       tags: [],
+      source,
     });
     const after = await ctx.db.get(leadId);
 
@@ -139,6 +142,8 @@ export const upsertFromConversation = mutation({
       proposedByModel: true,
       conversationId: args.conversationId,
     });
+
+    maybeAlertHotLead(ctx, 0, initialScore, leadId);
 
     return leadId;
   },
@@ -190,6 +195,37 @@ export const getLeadByConversation = query({
   },
 });
 
+export const getPublicLeadByConversation = query({
+  args: {
+    conversationId: v.id("conversations"),
+  },
+  handler: async (ctx, args) => {
+    const lead = await ctx.db
+      .query("leads")
+      .withIndex("by_conversation", (q) =>
+        q.eq("conversationId", args.conversationId),
+      )
+      .unique();
+
+    if (!lead) {
+      return null;
+    }
+
+    return {
+      _id: lead._id,
+      name: lead.name,
+      email: lead.email,
+      company: lead.company,
+      interest: lead.interest,
+      projectType: lead.projectType,
+      budgetSignal: lead.budgetSignal,
+      status: lead.status,
+      score: lead.score,
+      lastActivityAt: lead.lastActivityAt,
+    };
+  },
+});
+
 export const getLead = query({
   args: {
     leadId: v.id("leads"),
@@ -220,6 +256,7 @@ export const updateLead = mutation({
     const merged = {
       ...pickLeadFields(lead),
       ...pickLeadFieldsFromPatch(sanitizedPatch),
+      status: sanitizedPatch.status ?? lead.status,
     };
     const patch: Partial<Doc<"leads">> = {
       ...sanitizedPatch,
@@ -239,6 +276,21 @@ export const updateLead = mutation({
       conversationId: conversationIdForAudit(lead),
       actorUserId: identity?.subject,
     });
+
+    maybeAlertHotLead(ctx, lead.score, patch.score ?? lead.score, args.leadId);
+    if (
+      sanitizedPatch.status === "consult_done" &&
+      lead.status !== "consult_done"
+    ) {
+      await ctx.scheduler.runAfter(
+        0,
+        internal.notifications._autoFollowUpOnConsultDone,
+        {
+          leadId: args.leadId,
+          actorUserId: identity?.subject ?? "operator",
+        },
+      );
+    }
 
     return args.leadId;
   },
@@ -339,18 +391,17 @@ function pickLeadFields(lead: LeadFields) {
   };
 }
 
-function scoreLead(lead: SanitizedLeadPatch) {
-  let score = 0;
-
-  if (lead.name) score += 15;
-  if (lead.email) score += 35;
-  if (lead.company) score += 15;
-  if (lead.interest) score += 15;
-  if (lead.projectType) score += 10;
-  if (lead.budgetSignal) score += 5;
-  if (lead.notes) score += 5;
-
-  return Math.min(score, 100);
+function maybeAlertHotLead(
+  ctx: MutationCtx,
+  beforeScore: number,
+  afterScore: number,
+  leadId: Id<"leads">,
+) {
+  if (afterScore < HOT_LEAD_THRESHOLD) return;
+  if (beforeScore >= HOT_LEAD_THRESHOLD) return;
+  void ctx.scheduler.runAfter(0, internal.notifications.alertHotLead, {
+    leadId,
+  });
 }
 
 function conversationIdForAudit(lead: Doc<"leads">) {

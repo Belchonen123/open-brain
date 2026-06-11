@@ -3,12 +3,22 @@
 import { createParser, type EventSourceMessage } from "eventsource-parser";
 import { useUser } from "@clerk/nextjs";
 import { AnimatePresence, motion } from "framer-motion";
-import { Command, DatabaseZap, Mic, Send, Sparkles } from "lucide-react";
+import {
+  Command,
+  Cpu,
+  DatabaseZap,
+  GraduationCap,
+  Mic,
+  RotateCcw,
+  Send,
+  Sparkles,
+} from "lucide-react";
 import Link from "next/link";
 import {
   FormEvent,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,7 +26,7 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
-import { useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useMutation, useQuery } from "convex/react";
 
 import { api } from "@/convex/_generated/api";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -61,7 +71,9 @@ import { PendingWriteCard } from "@/components/chat/pending-write-card";
 import { useLiveRetrieval } from "@/components/chat/use-live-retrieval";
 import { useVoiceInput } from "@/components/chat/use-voice-input";
 import { cn } from "@/lib/utils";
-import { useSessionId } from "@/lib/use-session-id";
+import { resetOpenBrainSessionId, useSessionId } from "@/lib/use-session-id";
+import { useLeadSource } from "@/lib/use-lead-source";
+import { trackEvent } from "@/lib/analytics";
 
 type LocalMessage = {
   id: string;
@@ -89,6 +101,7 @@ type ToolUseEvent = {
 };
 
 type PrefillChatEvent = CustomEvent<{ prompt: string }>;
+type AudienceMode = "auto" | "basic" | "technical";
 
 type StreamPayload =
   | {
@@ -121,17 +134,21 @@ const visitorSuggestedQueries = [
 
 export function ChatConsole({ className }: { className?: string }) {
   const sessionId = useSessionId();
-  const { user } = useUser();
+  const leadSource = useLeadSource();
+  const { isSignedIn } = useUser();
   const viewportRef = useRef<HTMLDivElement>(null);
+  const bottomRef = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const lastAutoSubmittedVoiceRef = useRef("");
   const wasListeningRef = useRef(false);
   const [conversationId, setConversationId] = useState<Id<"conversations">>();
   const [draft, setDraft] = useState("");
+  const [audienceMode, setAudienceMode] = useState<AudienceMode>("auto");
   const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const isOperator = user?.publicMetadata?.role === "admin";
+  const { isAuthenticated: isConvexAuthenticated } = useConvexAuth();
+  const isOperator = Boolean(isSignedIn);
   const voice = useVoiceInput();
   const getOrCreateConversation = useMutation(api.chat.getOrCreateConversation);
   const appendUserMessage = useMutation(api.chat.appendUserMessage);
@@ -141,13 +158,15 @@ export function ChatConsole({ className }: { className?: string }) {
   );
   const pendingWrites = useQuery(
     api.pendingWrites.listPendingWritesForConversation,
-    conversationId && isOperator ? { conversationId } : "skip",
+    conversationId && isOperator && isConvexAuthenticated
+      ? { conversationId }
+      : "skip",
   );
   const voiceComposerText = `${voice.transcript} ${voice.interimTranscript}`
     .trim()
     .replace(/\s+/g, " ");
   const retrievalText = voice.isListening ? voiceComposerText : draft;
-  useLiveRetrieval(retrievalText, conversationId);
+  useLiveRetrieval(retrievalText, conversationId, audienceMode);
 
   useEffect(() => {
     const handlePrefill = (event: Event) => {
@@ -210,12 +229,12 @@ export function ChatConsole({ className }: { className?: string }) {
       return;
     }
 
-    void getOrCreateConversation({ sessionId })
+    void getOrCreateConversation({ sessionId, source: leadSource })
       .then(setConversationId)
       .catch(() => {
         toast.error("Unable to start a chat session.");
       });
-  }, [conversationId, getOrCreateConversation, sessionId]);
+  }, [conversationId, getOrCreateConversation, leadSource, sessionId]);
 
   const visibleMessages = useMemo(() => {
     const persisted = persistedMessages ?? [];
@@ -265,19 +284,34 @@ export function ChatConsole({ className }: { className?: string }) {
       ...pending,
     ];
   }, [localMessages, persistedMessages]);
+  const scrollSignature = useMemo(
+    () =>
+      visibleMessages
+        .map((message) => `${message.id}:${message.content.length}`)
+        .join("|"),
+    [visibleMessages],
+  );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const viewport = viewportRef.current;
 
     if (!viewport) {
       return;
     }
 
-    viewport.scrollTo({
-      top: viewport.scrollHeight,
-      behavior: "smooth",
-    });
-  }, [visibleMessages]);
+    const scrollToBottom = () => {
+      bottomRef.current?.scrollIntoView({
+        block: "end",
+        behavior: "auto",
+      });
+      viewport.scrollTop = viewport.scrollHeight;
+    };
+
+    scrollToBottom();
+    const frame = window.requestAnimationFrame(scrollToBottom);
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [scrollSignature, visibleMessages.length]);
 
   useEffect(() => {
     if (!voice.isListening) {
@@ -300,6 +334,7 @@ export function ChatConsole({ className }: { className?: string }) {
 
     const userLocalId = crypto.randomUUID();
     const assistantLocalId = crypto.randomUUID();
+    trackEvent("chat_message_sent");
     setDraft("");
     setIsSubmitting(true);
     setLocalMessages((messages) => [
@@ -336,6 +371,7 @@ export function ChatConsole({ className }: { className?: string }) {
         conversationId,
         sessionId,
         userMessage: content,
+        audienceMode,
         onDelta: (text) => {
           setLocalMessages((messages) =>
             messages.map((message) =>
@@ -392,8 +428,7 @@ export function ChatConsole({ className }: { className?: string }) {
         ),
       );
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Unable to send message.";
+      const message = getFriendlyChatError(error);
       setLocalMessages((messages) =>
         messages.map((localMessage) =>
           localMessage.id === assistantLocalId
@@ -411,7 +446,7 @@ export function ChatConsole({ className }: { className?: string }) {
     } finally {
       setIsSubmitting(false);
     }
-  }, [appendUserMessage, conversationId, isSubmitting, sessionId]);
+  }, [appendUserMessage, audienceMode, conversationId, isSubmitting, sessionId]);
 
   useEffect(() => {
     if (wasListeningRef.current && !voice.isListening) {
@@ -450,6 +485,18 @@ export function ChatConsole({ className }: { className?: string }) {
     window.setTimeout(() => composerRef.current?.focus(), 50);
   };
 
+  const restartChat = () => {
+    voice.stop();
+    resetOpenBrainSessionId();
+    setConversationId(undefined);
+    setDraft("");
+    setLocalMessages([]);
+    setIsSubmitting(false);
+    setPaletteOpen(false);
+    toast.success("Started a new chat.");
+    window.setTimeout(() => composerRef.current?.focus(), 100);
+  };
+
   return (
     <>
       <Card
@@ -458,18 +505,33 @@ export function ChatConsole({ className }: { className?: string }) {
           className,
         )}
       >
-      <CardHeader className="border-b">
+      <CardHeader className="border-b bg-muted/30">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <CardTitle>Portfolio chat</CardTitle>
+            <CardTitle className="font-heading text-primary">
+              Portfolio chat
+            </CardTitle>
             <CardDescription>
               Ask about Ben&apos;s AI automation work and nonprofit projects.
             </CardDescription>
           </div>
-          <Badge variant="secondary" className="gap-1.5">
-            <Sparkles className="size-3.5" />
-            RAG
-          </Badge>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="min-h-9 gap-1.5"
+              onClick={restartChat}
+              aria-label="Restart chat"
+            >
+              <RotateCcw className="size-3.5" />
+              Restart
+            </Button>
+            <Badge variant="secondary" className="gap-1.5">
+              <Sparkles className="size-3.5" />
+              RAG
+            </Badge>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col p-0">
@@ -485,18 +547,28 @@ export function ChatConsole({ className }: { className?: string }) {
                   <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground"
+                    className="flex max-w-[88%] flex-col gap-2"
                   >
-                    <p className="font-medium text-foreground">
-                      Ask anything about Ben&apos;s work.
-                    </p>
-                    <p className="mt-1">
-                      Try &quot;What kinds of nonprofit automation projects has Ben
-                      built?&quot;
-                    </p>
+                    <div className="flex items-center gap-2 label-caps uppercase text-primary">
+                      <Sparkles className="size-3.5" />
+                      Open Brain
+                    </div>
+                    <div className="rounded-2xl rounded-tl-sm border border-secondary/60 bg-secondary/30 p-4 text-sm leading-relaxed text-foreground">
+                      <p className="font-medium">Ask anything about Ben&apos;s work.</p>
+                      <p className="mt-1 text-muted-foreground">
+                        I can retrieve project details, technical stack
+                        explanations, and impact metrics from Ben Tzion
+                        Elchonen&apos;s portfolio. Try{" "}
+                        <span className="font-medium italic text-primary">
+                          &quot;What kinds of nonprofit automation projects has
+                          Ben built?&quot;
+                        </span>
+                      </p>
+                    </div>
                   </motion.div>
                 )}
               </AnimatePresence>
+              <div ref={bottomRef} aria-hidden="true" />
             </div>
           </div>
         </ScrollArea>
@@ -531,6 +603,10 @@ export function ChatConsole({ className }: { className?: string }) {
         <form className="border-t p-3" onSubmit={handleSubmit}>
           <div className="flex items-end gap-2">
             <div className="min-w-0 flex-1 space-y-2">
+              <AudienceModeSelector
+                value={audienceMode}
+                onChange={setAudienceMode}
+              />
               {isOperator ? (
                 <div className="space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -691,6 +767,54 @@ function QuickQuestionDialog({
   );
 }
 
+function AudienceModeSelector({
+  value,
+  onChange,
+}: {
+  value: AudienceMode;
+  onChange: (value: AudienceMode) => void;
+}) {
+  const options: Array<{
+    value: AudienceMode;
+    label: string;
+    icon: typeof Sparkles;
+  }> = [
+    { value: "auto", label: "Auto", icon: Sparkles },
+    { value: "basic", label: "Simple", icon: GraduationCap },
+    { value: "technical", label: "Technical", icon: Cpu },
+  ];
+
+  return (
+    <div
+      className="flex w-fit items-center rounded-md border bg-muted/30 p-1"
+      aria-label="Audience mode"
+      role="radiogroup"
+    >
+      {options.map((option) => {
+        const Icon = option.icon;
+        const isSelected = value === option.value;
+
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={isSelected}
+            className={cn(
+              "inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+              isSelected && "bg-background text-foreground shadow-sm",
+            )}
+            onClick={() => onChange(option.value)}
+          >
+            <Icon className="size-3.5" />
+            {option.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function MessageBubble({
   message,
 }: {
@@ -712,11 +836,11 @@ function MessageBubble({
     >
       <div
         className={cn(
-          "chat-prose max-w-[min(86%,65ch)] rounded-lg px-3 py-2 text-sm",
+          "chat-prose max-w-[min(86%,65ch)] px-3.5 py-2.5 text-sm",
           isAssistant
-            ? "border bg-card text-card-foreground"
-            : "bg-primary text-primary-foreground",
-          message.isError && "border-destructive text-destructive",
+            ? "rounded-2xl rounded-tl-sm border border-secondary/60 bg-secondary/25 text-card-foreground"
+            : "rounded-2xl rounded-tr-sm bg-primary text-primary-foreground",
+          message.isError && "border-destructive bg-destructive/5 text-destructive",
         )}
       >
         {message.isPendingFirstToken ? (
@@ -897,13 +1021,13 @@ function CitationPopover({
   citationNumber: number;
   chunkId: Id<"chunks">;
 }) {
-  const { user } = useUser();
+  const { isSignedIn } = useUser();
   const { setHighlightedChunkId } = useCitationHighlight();
   const [open, setOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const closeTimerRef = useRef<number | null>(null);
   const chunk = useQuery(api.retrieval.chunkForCitation, { chunkId });
-  const isAdmin = user?.publicMetadata?.role === "admin";
+  const isOperator = Boolean(isSignedIn);
 
   const clearCloseTimer = () => {
     if (closeTimerRef.current !== null) {
@@ -968,7 +1092,7 @@ function CitationPopover({
                   {chunk.text}
                 </p>
               </ScrollArea>
-              {isAdmin ? (
+              {isOperator ? (
                 <Button asChild size="sm" variant="outline" className="w-full">
                   <Link href={`/admin/documents/${chunk.documentId}`}>
                     View source document
@@ -1020,6 +1144,7 @@ async function streamAssistantResponse({
   conversationId,
   sessionId,
   userMessage,
+  audienceMode,
   onDelta,
   onToolUse,
   onError,
@@ -1027,20 +1152,16 @@ async function streamAssistantResponse({
   conversationId: Id<"conversations">;
   sessionId: string | null;
   userMessage: string;
+  audienceMode: AudienceMode;
   onDelta: (text: string) => void;
   onToolUse: (toolEvent: ToolUseEvent) => void;
   onError: (message: string) => void;
 }) {
-  const response = await fetch("/api/chat", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      conversationId,
-      sessionId,
-      userMessage,
-    }),
+  const response = await fetchChatWithRetry({
+    conversationId,
+    sessionId,
+    userMessage,
+    audienceMode,
   });
 
   if (!response.ok || !response.body) {
@@ -1058,7 +1179,7 @@ async function streamAssistantResponse({
       }
 
       if (event.event === "error" && "error" in payload && payload.error) {
-        onError(payload.error);
+        onError(getFriendlyChatError(new Error(payload.error)));
       }
 
       if (
@@ -1091,6 +1212,55 @@ async function streamAssistantResponse({
   }
 
   parser.reset({ consume: true });
+}
+
+async function fetchChatWithRetry({
+  conversationId,
+  sessionId,
+  userMessage,
+  audienceMode,
+}: {
+  conversationId: Id<"conversations">;
+  sessionId: string | null;
+  userMessage: string;
+  audienceMode: AudienceMode;
+}) {
+  const request = () =>
+    fetch("/api/chat", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      conversationId,
+      sessionId,
+      userMessage,
+      audienceMode,
+    }),
+  });
+
+  try {
+    return await request();
+  } catch (error) {
+    if (!isFetchFailedError(error)) {
+      throw error;
+    }
+
+    await new Promise((resolve) => window.setTimeout(resolve, 750));
+    return await request();
+  }
+}
+
+function getFriendlyChatError(error: unknown) {
+  if (isFetchFailedError(error)) {
+    return "The local chat server connection was interrupted. Please try again.";
+  }
+
+  return error instanceof Error ? error.message : "Unable to send message.";
+}
+
+function isFetchFailedError(error: unknown) {
+  return error instanceof Error && error.message.toLowerCase() === "fetch failed";
 }
 
 function parseStreamPayload(data: string): StreamPayload {

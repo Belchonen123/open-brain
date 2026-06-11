@@ -7,7 +7,7 @@ import type { Id } from "./_generated/dataModel";
 
 const CHUNK_SIZE = 3200;
 const CHUNK_OVERLAP = 400;
-const EMBEDDING_BATCH_SIZE = 128;
+const EMBEDDING_BATCH_SIZE = 16;
 const OPENAI_EMBEDDING_URL = "https://api.openai.com/v1/embeddings";
 const OPENAI_EMBEDDING_MODEL = "text-embedding-3-large";
 
@@ -164,6 +164,9 @@ async function parseDocument(arrayBuffer: ArrayBuffer, mimeType: string) {
 }
 
 async function parsePdf(arrayBuffer: ArrayBuffer) {
+  await ensurePdfNodePolyfills();
+  await ensurePdfWorkerHandler();
+
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const pdf = await pdfjs.getDocument({
     data: new Uint8Array(arrayBuffer),
@@ -186,9 +189,101 @@ async function parsePdf(arrayBuffer: ArrayBuffer) {
   return pages.join("\n\n");
 }
 
+async function ensurePdfWorkerHandler() {
+  const globals = globalThis as Record<string, unknown> & {
+    pdfjsWorker?: unknown;
+  };
+
+  if (globals.pdfjsWorker) {
+    return;
+  }
+
+  const worker = await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+  globals.pdfjsWorker = {
+    WorkerMessageHandler: worker.WorkerMessageHandler,
+  };
+}
+
+async function ensurePdfNodePolyfills() {
+  const globals = globalThis as Record<string, unknown> & {
+    DOMMatrix?: unknown;
+    ImageData?: unknown;
+    Path2D?: unknown;
+  };
+
+  if (!globals.DOMMatrix) {
+    globals.DOMMatrix = class DOMMatrix {
+      a = 1;
+      b = 0;
+      c = 0;
+      d = 1;
+      e = 0;
+      f = 0;
+
+      constructor(init?: string | number[]) {
+        if (Array.isArray(init) && init.length >= 6) {
+          [this.a, this.b, this.c, this.d, this.e, this.f] = init;
+        }
+      }
+
+      multiply() {
+        return this;
+      }
+
+      translate() {
+        return this;
+      }
+
+      scale() {
+        return this;
+      }
+
+      rotate() {
+        return this;
+      }
+
+      inverse() {
+        return this;
+      }
+
+      transformPoint(point: { x?: number; y?: number }) {
+        return {
+          x: point.x ?? 0,
+          y: point.y ?? 0,
+        };
+      }
+    };
+  }
+
+  if (!globals.ImageData) {
+    globals.ImageData = class ImageData {
+      data: Uint8ClampedArray;
+      width: number;
+      height: number;
+
+      constructor(dataOrWidth: Uint8ClampedArray | number, width: number, height?: number) {
+        if (typeof dataOrWidth === "number") {
+          this.width = dataOrWidth;
+          this.height = width;
+          this.data = new Uint8ClampedArray(this.width * this.height * 4);
+        } else {
+          this.data = dataOrWidth;
+          this.width = width;
+          this.height = height ?? 0;
+        }
+      }
+    };
+  }
+
+  if (!globals.Path2D) {
+    globals.Path2D = class Path2D {};
+  }
+}
+
 async function parseDocx(arrayBuffer: ArrayBuffer) {
   const mammoth = await import("mammoth");
-  const result = await mammoth.extractRawText({
+  const extractRawText = mammoth.extractRawText ?? mammoth.default.extractRawText;
+  const result = await extractRawText({
     buffer: Buffer.from(arrayBuffer),
   });
 
@@ -302,8 +397,9 @@ async function embedChunks(chunks: ParsedChunk[]): Promise<ChunkWithEmbedding[]>
     });
 
     if (!response.ok) {
+      const body = await response.text();
       throw new Error(
-        `OpenAI embedding request failed with status ${response.status}.`,
+        `OpenAI embedding request failed with status ${response.status}: ${body.slice(0, 500)}`,
       );
     }
 

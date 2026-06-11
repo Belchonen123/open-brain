@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "open-brain",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["next", "dev", "-p", "6555"],
+      "port": 6555
+    }
+  ]
+}

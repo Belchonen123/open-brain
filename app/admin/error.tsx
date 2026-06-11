@@ -19,7 +19,7 @@ export default function AdminError({
             <AlertTriangle className="size-5" />
           </div>
           <div>
-            <h2 className="text-xl font-semibold">Admin view failed to load.</h2>
+            <h2 className="text-xl font-semibold">CRM view failed to load.</h2>
             <p className="mt-2 text-sm leading-6 text-muted-foreground">
               The admin shell is still running. Retry this view, then check the
               local logs if the error repeats.

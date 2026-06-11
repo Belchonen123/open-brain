@@ -23,6 +23,7 @@ type ChatRequestBody = {
   conversationId?: string;
   sessionId?: string;
   userMessage?: string;
+  audienceMode?: "auto" | "basic" | "technical";
 };
 
 type RetrievedChunk = {
@@ -36,6 +37,7 @@ type RetrievedChunk = {
   fusedScore: number;
   rank: number;
   queryText: string;
+  audienceLevel: "basic" | "technical" | "general";
 };
 
 type TokenUsage = {
@@ -53,7 +55,32 @@ type LeadPatch = {
   notes?: string | null;
 };
 
-type LeadStatus = "new" | "contacted" | "qualified" | "closed";
+type LeadStatus =
+  | "new"
+  | "contacted"
+  | "consult_booked"
+  | "consult_done"
+  | "pilot"
+  | "implementation"
+  | "partner"
+  | "closed_won"
+  | "closed_lost"
+  | "qualified"
+  | "closed";
+
+const LEAD_STATUS_VALUES: ReadonlyArray<LeadStatus> = [
+  "new",
+  "contacted",
+  "consult_booked",
+  "consult_done",
+  "pilot",
+  "implementation",
+  "partner",
+  "closed_won",
+  "closed_lost",
+  "qualified",
+  "closed",
+];
 
 type FindLeadsInput = {
   query?: string;
@@ -64,12 +91,6 @@ type FindLeadsInput = {
 };
 
 type WritableToolName = "update_lead" | "create_lead" | "add_activity";
-
-type SessionClaimsWithRole = {
-  publicMetadata?: {
-    role?: string;
-  };
-};
 
 export async function POST(request: Request) {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -99,6 +120,7 @@ export async function POST(request: Request) {
 
   const conversationId = body.conversationId?.trim();
   const userMessage = body.userMessage?.trim();
+  const audienceMode = sanitizeAudienceMode(body.audienceMode);
 
   if (!conversationId) {
     return NextResponse.json(
@@ -116,10 +138,17 @@ export async function POST(request: Request) {
 
   const convex = new ConvexHttpClient(convexUrl);
   const anthropic = new Anthropic({ apiKey: anthropicApiKey });
-  const { sessionClaims } = await auth();
-  const claims = sessionClaims as SessionClaimsWithRole | null;
-  const isAdmin = claims?.publicMetadata?.role === "admin";
-  const tools = buildTools(isAdmin);
+  const { getToken, userId } = await auth();
+  const isOperator = Boolean(userId);
+  const convexToken = isOperator
+    ? await getToken({ template: "convex" })
+    : null;
+
+  if (convexToken) {
+    convex.setAuth(convexToken);
+  }
+
+  const tools = buildTools(isOperator);
   const startedAt = Date.now();
   const encoder = new TextEncoder();
 
@@ -137,12 +166,13 @@ export async function POST(request: Request) {
           query: userMessage,
           k: 6,
           conversationId: typedConversationId,
+          audienceMode,
         });
         const recentMessages = await convex.query(api.chat.listMessages, {
           conversationId: typedConversationId,
         });
         const systemPrompt = [
-          buildSystemPrompt(isAdmin),
+          buildSystemPrompt(isOperator, audienceMode),
           buildContextBlock(retrievedChunks as RetrievedChunk[]),
         ].join("\n\n");
         const messages = buildMessages(recentMessages, userMessage);
@@ -740,13 +770,8 @@ function numberField(source: Record<string, unknown>, key: string) {
 function leadStatusField(source: Record<string, unknown>, key: string) {
   const value = source[key];
 
-  if (
-    value === "new" ||
-    value === "contacted" ||
-    value === "qualified" ||
-    value === "closed"
-  ) {
-    return value;
+  if (typeof value === "string" && (LEAD_STATUS_VALUES as ReadonlyArray<string>).includes(value)) {
+    return value as LeadStatus;
   }
 
   return undefined;
@@ -768,4 +793,10 @@ function activityKindField(source: Record<string, unknown>, key: string) {
   }
 
   return undefined;
+}
+
+function sanitizeAudienceMode(input: unknown): "auto" | "basic" | "technical" {
+  return input === "basic" || input === "technical" || input === "auto"
+    ? input
+    : "auto";
 }
