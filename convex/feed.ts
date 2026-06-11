@@ -184,6 +184,54 @@ export const triggerFetchAll: ReturnType<typeof action> = action({
   },
 });
 
+// Internal twins of seedSources + triggerFetchAll, callable from the
+// Convex CLI without Clerk auth. Useful for first-boot bring-up.
+export const _seedSourcesInternal = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const existing = await ctx.db.query("feedSources").collect();
+    const bySlug = new Map(existing.map((source) => [source.slug, source]));
+    let inserted = 0;
+    let updated = 0;
+    for (const seed of SEED_FEED_SOURCES) {
+      const current = bySlug.get(seed.slug);
+      if (current) {
+        await ctx.db.patch(current._id, {
+          name: seed.name,
+          feedUrl: seed.feedUrl,
+          siteUrl: seed.siteUrl,
+          category: seed.category,
+          priority: seed.priority,
+          mirrorToRag: seed.mirrorToRag,
+          notes: seed.notes,
+        });
+        updated += 1;
+      } else {
+        await ctx.db.insert("feedSources", {
+          slug: seed.slug,
+          name: seed.name,
+          feedUrl: seed.feedUrl,
+          siteUrl: seed.siteUrl,
+          category: seed.category,
+          priority: seed.priority,
+          enabled: true,
+          mirrorToRag: seed.mirrorToRag,
+          notes: seed.notes,
+        });
+        inserted += 1;
+      }
+    }
+    return { inserted, updated, total: SEED_FEED_SOURCES.length };
+  },
+});
+
+export const _triggerFetchAllInternal = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ ok: number; failed: number; total: number }> => {
+    return await ctx.runAction(internal.feed.fetchAllEnabled, {});
+  },
+});
+
 export const fetchSource = internalAction({
   args: { sourceId: v.id("feedSources") },
   handler: async (ctx, args): Promise<{ ok: true; inserted: number; total: number }> => {
