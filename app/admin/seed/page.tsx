@@ -1,3 +1,4 @@
+import { FeedControls } from "@/components/admin/feed-controls";
 import { ReseedCorpusButton } from "@/components/admin/reseed-corpus-button";
 import { SeedKnowledgeButton } from "@/components/admin/seed-knowledge-button";
 import {
@@ -19,9 +20,17 @@ export default async function AdminSeedPage() {
             embedding.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-wrap gap-3">
-          <SeedKnowledgeButton />
-          <ReseedCorpusButton />
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-3">
+            <SeedKnowledgeButton />
+            <ReseedCorpusButton />
+          </div>
+          <div className="border-t pt-3">
+            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+              News feeds
+            </p>
+            <FeedControls />
+          </div>
         </CardContent>
       </Card>
     </div>

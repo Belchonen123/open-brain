@@ -23,12 +23,15 @@ export default defineSchema({
       v.union(v.literal("basic"), v.literal("technical"), v.literal("general")),
     ),
     contentHash: v.optional(v.string()),
+    kind: v.optional(v.union(v.literal("portfolio"), v.literal("news"))),
+    feedItemId: v.optional(v.id("feedItems")),
   })
     .index("by_status", ["status"])
     .index("by_uploader", ["uploadedBy"])
     .index("by_sourceType", ["sourceType"])
     .index("by_audienceLevel", ["audienceLevel"])
-    .index("by_contentHash", ["contentHash"]),
+    .index("by_contentHash", ["contentHash"])
+    .index("by_kind", ["kind"]),
 
   chunks: defineTable({
     documentId: v.id("documents"),
@@ -206,4 +209,55 @@ export default defineSchema({
     message: v.string(),
     createdAt: v.number(),
   }).index("by_createdAt", ["createdAt"]),
+
+  feedSources: defineTable({
+    slug: v.string(),
+    name: v.string(),
+    feedUrl: v.string(),
+    siteUrl: v.optional(v.string()),
+    category: v.union(
+      v.literal("vendor"),
+      v.literal("research"),
+      v.literal("tech-news"),
+      v.literal("newsletter"),
+      v.literal("aggregator"),
+      v.literal("youtube"),
+      v.literal("enterprise"),
+    ),
+    enabled: v.boolean(),
+    mirrorToRag: v.boolean(),
+    notes: v.optional(v.string()),
+    lastFetchedAt: v.optional(v.number()),
+    lastFetchStatus: v.optional(
+      v.union(v.literal("ok"), v.literal("error")),
+    ),
+    lastFetchError: v.optional(v.string()),
+    lastItemCount: v.optional(v.number()),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_category", ["category"])
+    .index("by_enabled", ["enabled"]),
+
+  feedItems: defineTable({
+    sourceId: v.id("feedSources"),
+    sourceSlug: v.string(),
+    category: v.string(),
+    guid: v.string(),
+    title: v.string(),
+    link: v.string(),
+    summary: v.optional(v.string()),
+    contentSnippet: v.optional(v.string()),
+    author: v.optional(v.string()),
+    publishedAt: v.number(),
+    fetchedAt: v.number(),
+    documentId: v.optional(v.id("documents")),
+  })
+    .index("by_source", ["sourceId"])
+    .index("by_guid", ["guid"])
+    .index("by_publishedAt", ["publishedAt"])
+    .index("by_category", ["category"])
+    .searchIndex("by_text", {
+      searchField: "title",
+      filterFields: ["category", "sourceSlug"],
+    }),
 });

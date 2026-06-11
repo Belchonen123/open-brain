@@ -22,4 +22,16 @@ crons.daily(
   {},
 );
 
+// Run after arXiv's 8PM ET (00:00 UTC) batch so the daily research feeds
+// have already published.
+crons.daily(
+  "fetch news feeds",
+  {
+    hourUTC: 4,
+    minuteUTC: 0,
+  },
+  internal.feed.fetchAllEnabled,
+  {},
+);
+
 export default crons;

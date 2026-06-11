@@ -15,6 +15,7 @@ import {
   Gauge,
   Menu,
   Mic,
+  Newspaper,
   Network,
   Rocket,
   ShieldCheck,
@@ -28,6 +29,7 @@ import { useState, type ReactNode } from "react";
 import { caseStudies } from "@/lib/case-studies";
 import { trackEvent } from "@/lib/analytics";
 import { cn } from "@/lib/utils";
+import { NewsReader } from "@/components/news/news-reader";
 import { CitationHighlightProvider } from "@/components/chat/citation-highlight-context";
 import { ChatConsole } from "@/components/chat/chat-console";
 import { CrmCapturePanel } from "@/components/chat/crm-capture-panel";
@@ -433,20 +435,13 @@ function ChatFirstHero({
   onToggleSidebar: () => void;
 }) {
   const [openPanel, setOpenPanel] = useState<PanelKey | null>(null);
+  const [mode, setMode] = useState<"chat" | "news">("chat");
 
   const toggle = (key: PanelKey) => {
     setOpenPanel((current) => (current === key ? null : key));
     if (key === "upload") {
       window.setTimeout(focusUploader, 50);
     }
-  };
-
-  const panelIcons: Record<PanelKey, ReactNode> = {
-    intro: <Sparkles className="size-3.5" />,
-    retrieval: <Network className="size-3.5" />,
-    crm: <UsersRound className="size-3.5" />,
-    upload: <FileUp className="size-3.5" />,
-    stats: <Gauge className="size-3.5" />,
   };
 
   return (
@@ -467,10 +462,39 @@ function ChatFirstHero({
           >
             <Menu className="size-4" />
           </Button>
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-primary label-caps">
-            <Bot className="size-3.5" />
-            O.Ben
-          </span>
+          <div className="inline-flex rounded-full border border-border bg-card p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setMode("chat")}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors",
+                mode === "chat"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              aria-pressed={mode === "chat"}
+            >
+              <Bot className="size-3.5" />
+              Talk to O.Ben
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode("news");
+                trackEvent("news_mode_opened");
+              }}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors",
+                mode === "news"
+                  ? "bg-primary text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+              aria-pressed={mode === "news"}
+            >
+              <Newspaper className="size-3.5" />
+              AI news feed
+            </button>
+          </div>
           <Button size="sm" className="gap-2" asChild>
             <a
               href={CONSULTATION_HREF}
@@ -483,24 +507,23 @@ function ChatFirstHero({
             </a>
           </Button>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {(Object.keys(PANEL_LABELS) as PanelKey[]).map((key) => (
-            <Button
-              key={key}
-              type="button"
-              size="sm"
-              variant={openPanel === key ? "default" : "outline"}
-              className="h-8 gap-1.5 px-3 text-xs"
-              onClick={() => toggle(key)}
-              aria-pressed={openPanel === key}
-            >
-              {panelIcons[key]}
-              {PANEL_LABELS[key]}
-            </Button>
-          ))}
-        </div>
+        <PanelControls
+          openPanel={openPanel}
+          onToggle={toggle}
+          className="hidden lg:flex"
+        />
       </div>
 
+      {mode === "news" ? (
+        <motion.div
+          className="min-h-0 flex-1"
+          initial={{ opacity: 0, y: 12 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.3, ease: "easeOut" }}
+        >
+          <NewsReader />
+        </motion.div>
+      ) : (
       <motion.div
         className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_minmax(0,420px)]"
         initial={{ opacity: 0, y: 12 }}
@@ -508,6 +531,11 @@ function ChatFirstHero({
         transition={{ duration: 0.4, ease: "easeOut" }}
       >
         <ChatConsole className="h-[min(78vh,820px)] min-h-[560px]" />
+        <PanelControls
+          openPanel={openPanel}
+          onToggle={toggle}
+          className="lg:hidden"
+        />
         {openPanel && (
           <aside className="min-w-0 overflow-y-auto rounded-2xl border border-border bg-card/80 p-4 shadow-sm">
             <div className="mb-3 flex items-center justify-between">
@@ -534,6 +562,44 @@ function ChatFirstHero({
           </aside>
         )}
       </motion.div>
+      )}
+    </div>
+  );
+}
+
+function PanelControls({
+  openPanel,
+  onToggle,
+  className,
+}: {
+  openPanel: PanelKey | null;
+  onToggle: (key: PanelKey) => void;
+  className?: string;
+}) {
+  const panelIcons: Record<PanelKey, ReactNode> = {
+    intro: <Sparkles className="size-3.5" />,
+    retrieval: <Network className="size-3.5" />,
+    crm: <UsersRound className="size-3.5" />,
+    upload: <FileUp className="size-3.5" />,
+    stats: <Gauge className="size-3.5" />,
+  };
+
+  return (
+    <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
+      {(Object.keys(PANEL_LABELS) as PanelKey[]).map((key) => (
+        <Button
+          key={key}
+          type="button"
+          size="sm"
+          variant={openPanel === key ? "default" : "outline"}
+          className="h-8 gap-1.5 px-3 text-xs"
+          onClick={() => onToggle(key)}
+          aria-pressed={openPanel === key}
+        >
+          {panelIcons[key]}
+          {PANEL_LABELS[key]}
+        </Button>
+      ))}
     </div>
   );
 }

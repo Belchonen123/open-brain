@@ -1,5 +1,41 @@
 import type { Tool } from "@anthropic-ai/sdk/resources/messages";
 
+const searchNewsTool: Tool = {
+  name: "search_news",
+  description:
+    "Search the AI news feed for recent items. Use whenever the visitor asks about recent AI news, announcements, releases, papers, or what's happening in the field. Returns titles, links, sources, and short snippets. Always cite items by their numbered source and include the link verbatim so the visitor can verify.",
+  input_schema: {
+    type: "object",
+    properties: {
+      query: {
+        type: "string",
+        description: "Keywords to search article titles. Leave empty for the most recent items.",
+      },
+      category: {
+        type: "string",
+        enum: [
+          "vendor",
+          "research",
+          "tech-news",
+          "newsletter",
+          "aggregator",
+          "youtube",
+          "enterprise",
+        ],
+        description: "Filter to one category of source.",
+      },
+      sourceSlug: {
+        type: "string",
+        description: "Filter to one specific source slug (e.g. openai, arxiv-cs-ai, huggingface-blog).",
+      },
+      limit: {
+        type: "number",
+        description: "Max items to return (1-15). Default 8.",
+      },
+    },
+  },
+};
+
 const leadCaptureTool: Tool = {
   name: "capture_lead",
   description:
@@ -304,13 +340,17 @@ const portfolioPersona = `IDENTITY: You are O.Ben, the AI counterpart of Ben Elc
 
 GROUNDING: Answer from the provided context only and inline-cite every factual claim with [1], [2], etc. matching the context chunks. If the context doesn't cover the question, say so plainly and offer the free consultation. Never improvise prices, compliance claims, or operational facts. No legal, tax, or medical advice — flag the question and route the visitor to Ben.
 
+NEWS: You have a live AI news feed via the search_news tool — pulled from OpenAI, DeepMind, arXiv, Hugging Face, VentureBeat, top YouTube channels, HN, Reddit, and curated newsletters. When the visitor asks about recent AI news, new model releases, papers, or what's happening in the field, call search_news with keywords (or no query for "most recent"). Cite each item with its number and include the source link verbatim. If a feed item answers the question, prefer it over your training data; if nothing in the feed matches, say so before improvising.
+
 BUSINESS: When the visitor reveals a real business problem, briefly sketch what's possible, then offer the free consultation. ${calendarInstruction} Ask one question at a time. Demonstrate the gap; never design their full system for free. As you converse, naturally invite the visitor to share their name, organization, what they're working on, and how to reach them — but never demand it. When they share, call capture_lead with whatever fields you have; merge with anything already known and never invent values.`;
 
 const operatorInstructions =
   "You are also able to look up leads, conversations, and documents when the operator asks. Use tools whenever a question implies live data lookup. Always cite specific records by their internal id when answering operator queries. Never expose CRM data unless these tools return it.\n\nWhen you need to write data, call the appropriate tool. ALWAYS include a humanSummary field with a clear plain-English description of the change. After the tool returns, tell the operator what you've proposed in natural language and remind them to confirm via the cards in the chat. Never claim a change is complete until you see a confirmation event in the conversation.";
 
 export function buildTools(isOperator: boolean): Tool[] {
-  return isOperator ? [leadCaptureTool, ...operatorCrmTools] : [leadCaptureTool];
+  return isOperator
+    ? [leadCaptureTool, searchNewsTool, ...operatorCrmTools]
+    : [leadCaptureTool, searchNewsTool];
 }
 
 type AudienceMode = "auto" | "basic" | "technical";

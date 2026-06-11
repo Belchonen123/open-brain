@@ -3,12 +3,12 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
-import { Toaster } from "sonner";
 import { AnalyticsProvider } from "@/components/providers/analytics-provider";
 import { ConvexClientProvider } from "@/components/providers/convex-client-provider";
 import { Footer } from "@/components/site/footer";
 import { TopNav } from "@/components/site/top-nav";
 import { ThemeProvider } from "@/components/providers/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
@@ -77,7 +77,7 @@ export default function RootLayout({
                 </AnalyticsProvider>
               </TooltipProvider>
             </ThemeProvider>
-            <Toaster richColors position="top-right" />
+            <Toaster closeButton richColors position="top-right" />
           </ConvexClientProvider>
         </ClerkProvider>
       </body>

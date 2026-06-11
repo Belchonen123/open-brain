@@ -230,6 +230,13 @@ export function ChatConsole({ className }: { className?: string }) {
     }
 
     void getOrCreateConversation({ sessionId, source: leadSource })
+      .catch((error) => {
+        if (isUnsupportedConvexFieldError(error, "source")) {
+          return getOrCreateConversation({ sessionId });
+        }
+
+        throw error;
+      })
       .then(setConversationId)
       .catch(() => {
         toast.error("Unable to start a chat session.");
@@ -1261,6 +1268,13 @@ function getFriendlyChatError(error: unknown) {
 
 function isFetchFailedError(error: unknown) {
   return error instanceof Error && error.message.toLowerCase() === "fetch failed";
+}
+
+function isUnsupportedConvexFieldError(error: unknown, fieldName: string) {
+  return (
+    error instanceof Error &&
+    error.message.includes(`extra field \`${fieldName}\``)
+  );
 }
 
 function parseStreamPayload(data: string): StreamPayload {

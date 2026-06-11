@@ -363,6 +363,11 @@ async function runTool({
         api.crm.findDocumentChunks,
         sanitizeFindDocumentChunksInput(toolUse.input),
       );
+    case "search_news":
+      return await convex.action(
+        api.feed.searchNews,
+        sanitizeSearchNewsInput(toolUse.input),
+      );
     case "update_lead":
     case "create_lead":
     case "add_activity":
@@ -607,6 +612,16 @@ function sanitizeSearchConversationsInput(input: unknown) {
 
   return {
     query,
+    limit: numberField(source, "limit"),
+  };
+}
+
+function sanitizeSearchNewsInput(input: unknown) {
+  const source = objectInput(input);
+  return {
+    query: stringField(source, "query") ?? "",
+    category: stringField(source, "category"),
+    sourceSlug: stringField(source, "sourceSlug"),
     limit: numberField(source, "limit"),
   };
 }
