@@ -13,7 +13,6 @@ import {
   GitBranch,
   FileUp,
   Gauge,
-  Menu,
   Mic,
   Newspaper,
   Network,
@@ -34,7 +33,6 @@ import { CitationHighlightProvider } from "@/components/chat/citation-highlight-
 import { ChatConsole } from "@/components/chat/chat-console";
 import { CrmCapturePanel } from "@/components/chat/crm-capture-panel";
 import { RetrievalPanel } from "@/components/chat/retrieval-panel";
-import { PortfolioSidebar } from "@/components/site/portfolio-sidebar";
 import { DocumentUploader } from "@/components/upload/document-uploader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -391,19 +389,14 @@ function HomeShell({
   focusChat: () => void;
   focusUploader: () => void;
 }) {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
-
   return (
     <div className="app-canvas min-h-screen text-foreground">
       <div className="mx-auto flex w-full max-w-[1600px]">
-        <PortfolioSidebar open={sidebarOpen} />
         <main className="min-w-0 flex-1">
           <section className="hero-grid relative isolate border-b">
             <ChatFirstHero
               focusChat={focusChat}
               focusUploader={focusUploader}
-              sidebarOpen={sidebarOpen}
-              onToggleSidebar={() => setSidebarOpen((v) => !v)}
             />
           </section>
           {children}
@@ -426,13 +419,9 @@ const PANEL_LABELS: Record<PanelKey, string> = {
 function ChatFirstHero({
   focusChat,
   focusUploader,
-  sidebarOpen,
-  onToggleSidebar,
 }: {
   focusChat: () => void;
   focusUploader: () => void;
-  sidebarOpen: boolean;
-  onToggleSidebar: () => void;
 }) {
   const [openPanel, setOpenPanel] = useState<PanelKey | null>(null);
   const [mode, setMode] = useState<"chat" | "news">("chat");
@@ -449,63 +438,43 @@ function ChatFirstHero({
       id="chat-showcase"
       className="relative flex min-h-[calc(100vh-4rem)] w-full flex-col bg-surface-lowest/60 p-3 sm:p-5 lg:p-6"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Button
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <div className="inline-flex rounded-full border border-border bg-card p-0.5 text-xs">
+          <button
             type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 w-8 px-0"
-            onClick={onToggleSidebar}
-            aria-label={sidebarOpen ? "Hide sidebar" : "Show sidebar"}
-            aria-pressed={sidebarOpen}
+            onClick={() => setMode("chat")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors",
+              mode === "chat"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+            aria-pressed={mode === "chat"}
+            aria-label="Talk to O.Ben"
           >
-            <Menu className="size-4" />
-          </Button>
-          <div className="inline-flex rounded-full border border-border bg-card p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setMode("chat")}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors",
-                mode === "chat"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-              aria-pressed={mode === "chat"}
-            >
-              <Bot className="size-3.5" />
-              Talk to O.Ben
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode("news");
-                trackEvent("news_mode_opened");
-              }}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors",
-                mode === "news"
-                  ? "bg-primary text-primary-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-              aria-pressed={mode === "news"}
-            >
-              <Newspaper className="size-3.5" />
-              AI news feed
-            </button>
-          </div>
-          <Button size="sm" className="gap-2" asChild>
-            <a
-              href={CONSULTATION_HREF}
-              target="_blank"
-              rel="noreferrer"
-              onClick={() => trackEvent("consult_cta_clicked", { section: "toolbar" })}
-            >
-              <CalendarCheck className="size-4" />
-              Book a free consultation
-            </a>
-          </Button>
+            <Bot className="size-3.5" />
+            <span className="hidden sm:inline">Talk to O.Ben</span>
+            <span className="sm:hidden">O.Ben</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode("news");
+              trackEvent("news_mode_opened");
+            }}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 transition-colors",
+              mode === "news"
+                ? "bg-primary text-primary-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+            aria-pressed={mode === "news"}
+            aria-label="AI news feed"
+          >
+            <Newspaper className="size-3.5" />
+            <span className="hidden sm:inline">AI news feed</span>
+            <span className="sm:hidden">News</span>
+          </button>
         </div>
         <PanelControls
           openPanel={openPanel}

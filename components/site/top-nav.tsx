@@ -1,25 +1,38 @@
 "use client";
 
 import { SignInButton, UserButton, useUser } from "@clerk/nextjs";
-import { Link2, Moon, Sun } from "lucide-react";
+import { CalendarCheck, Link2, Menu, Moon, Sun } from "lucide-react";
 import Link from "next/link";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 
 const navLinks = [
   { href: "/#about", label: "About" },
   { href: "/#approach", label: "Approach" },
   { href: "/#services", label: "Services" },
+  { href: "/#offers", label: "Offers" },
   { href: "/#case-studies", label: "Case Studies" },
 ];
+
+const consultationHref =
+  process.env.NEXT_PUBLIC_CALENDAR_URL ||
+  `mailto:${process.env.NEXT_PUBLIC_OPERATOR_EMAIL || "ben@actualizer.ai"}?subject=Free%20consultation`;
 
 export function TopNav() {
   const { isSignedIn } = useUser();
   const { resolvedTheme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
+  const [open, setOpen] = useState(false);
 
   useEffect(() => {
     setMounted(true);
@@ -35,96 +48,151 @@ export function TopNav() {
   };
 
   return (
-    <header className="sticky top-0 z-50 border-b border-border bg-background/80 shadow-sm backdrop-blur-md">
-      <div className="mx-auto flex min-h-16 w-full max-w-[1440px] items-center justify-between gap-6 px-4 py-3 sm:px-6">
-        <div className="flex min-w-0 items-center gap-8">
-          <Link href="/" className="shrink-0">
-            <span className="font-heading text-xl font-bold tracking-tight text-primary">
-              Open Brain
-            </span>
-          </Link>
-          <nav
-            aria-label="Primary navigation"
-            className="hidden items-center gap-6 md:flex"
-          >
-            {navLinks.map((link) => (
-              <Link
-                key={link.href}
-                href={link.href}
-                className="label-caps text-on-surface-variant transition-colors hover:text-primary"
-              >
-                {link.label}
-              </Link>
-            ))}
-            {isSignedIn ? (
-              <Link
-                href="/admin"
-                className="label-caps text-on-surface-variant transition-colors hover:text-primary"
-              >
-                CRM
-              </Link>
-            ) : null}
-          </nav>
-        </div>
+    <header className="sticky top-0 z-50 border-b border-border bg-background/85 backdrop-blur-md">
+      <div className="mx-auto flex h-12 w-full max-w-[1440px] items-center justify-between gap-2 px-3 sm:px-6">
+        <Link href="/" className="shrink-0">
+          <span className="font-heading text-lg font-bold tracking-tight text-primary">
+            Open Brain
+          </span>
+        </Link>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="Copy portfolio link"
-            onClick={() => void copyPortfolioLink()}
+            size="sm"
+            className="hidden gap-1.5 sm:inline-flex"
+            asChild
           >
-            <Link2 className="size-4" />
+            <a href={consultationHref} target="_blank" rel="noreferrer">
+              <CalendarCheck className="size-4" />
+              Book consultation
+            </a>
           </Button>
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="icon"
-            aria-label="Toggle dark mode"
-            onClick={() =>
-              setTheme(resolvedTheme === "dark" ? "light" : "dark")
-            }
+            className="size-9 sm:hidden"
+            asChild
+            aria-label="Book a free consultation"
           >
-            {mounted && resolvedTheme === "dark" ? (
-              <Sun className="size-4" />
-            ) : (
-              <Moon className="size-4" />
-            )}
+            <a href={consultationHref} target="_blank" rel="noreferrer">
+              <CalendarCheck className="size-4" />
+            </a>
           </Button>
-          {isSignedIn ? (
-            <UserButton />
-          ) : (
-            <SignInButton mode="modal">
-              <Button type="button" className="label-caps">
-                Get Started
+
+          <Sheet open={open} onOpenChange={setOpen}>
+            <SheetTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                className="size-9"
+                aria-label="Open menu"
+              >
+                <Menu className="size-4" />
               </Button>
-            </SignInButton>
-          )}
+            </SheetTrigger>
+            <SheetContent side="right" className="w-72 p-0">
+              <SheetHeader className="border-b">
+                <SheetTitle className="text-left">Menu</SheetTitle>
+              </SheetHeader>
+
+              <nav
+                aria-label="Primary navigation"
+                className="flex flex-col gap-0 p-2"
+              >
+                {navLinks.map((link) => (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setOpen(false)}
+                    className="rounded-md px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
+                  >
+                    {link.label}
+                  </Link>
+                ))}
+                {isSignedIn ? (
+                  <Link
+                    href="/admin"
+                    onClick={() => setOpen(false)}
+                    className="rounded-md px-3 py-2 text-sm font-medium text-foreground hover:bg-muted"
+                  >
+                    Admin CRM
+                  </Link>
+                ) : null}
+              </nav>
+
+              <div className="border-t p-2">
+                <a
+                  href={consultationHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setOpen(false)}
+                  className="flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:brightness-110"
+                >
+                  <CalendarCheck className="size-4" />
+                  Book a free consultation
+                </a>
+              </div>
+
+              <div className="border-t p-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTheme(resolvedTheme === "dark" ? "light" : "dark");
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  {mounted && resolvedTheme === "dark" ? (
+                    <>
+                      <Sun className="size-4" />
+                      Light mode
+                    </>
+                  ) : (
+                    <>
+                      <Moon className="size-4" />
+                      Dark mode
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void copyPortfolioLink();
+                    setOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <Link2 className="size-4" />
+                  Copy portfolio link
+                </button>
+              </div>
+
+              <div className="border-t p-2">
+                {isSignedIn ? (
+                  <div className="flex items-center gap-2 px-1">
+                    <UserButton />
+                    <span className="text-xs text-muted-foreground">
+                      Signed in
+                    </span>
+                  </div>
+                ) : (
+                  <SignInButton mode="modal">
+                    <Button
+                      type="button"
+                      className="w-full"
+                      onClick={() => setOpen(false)}
+                    >
+                      Get Started
+                    </Button>
+                  </SignInButton>
+                )}
+              </div>
+            </SheetContent>
+          </Sheet>
         </div>
       </div>
-      <nav
-        aria-label="Mobile navigation"
-        className="flex gap-1 overflow-x-auto border-t border-border px-4 py-2 md:hidden"
-      >
-        {navLinks.map((link) => (
-          <Link
-            key={link.href}
-            href={link.href}
-            className="shrink-0 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            {link.label}
-          </Link>
-        ))}
-        {isSignedIn ? (
-          <Link
-            href="/admin"
-            className="shrink-0 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-          >
-            CRM
-          </Link>
-        ) : null}
-      </nav>
     </header>
   );
 }
