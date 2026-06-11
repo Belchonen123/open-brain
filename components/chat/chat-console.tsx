@@ -126,10 +126,10 @@ const operatorSuggestedQueries = [
 ];
 
 const visitorSuggestedQueries = [
-  "What does Ben build for nonprofits?",
-  "Tell me about the Maya voice AI project.",
-  "How does this RAG demo work?",
-  "What would a first pilot with Ben look like?",
+  "What kind of AI automation does Ben build?",
+  "How does Ben work with healthcare and homecare operators?",
+  "What's a free consultation with Ben actually look like?",
+  "What's new in AI this week?",
 ];
 
 export function ChatConsole({ className }: { className?: string }) {
@@ -516,10 +516,11 @@ export function ChatConsole({ className }: { className?: string }) {
         <div className="flex items-start justify-between gap-4">
           <div>
             <CardTitle className="font-heading text-primary">
-              Portfolio chat
+              Talk to O.Ben
             </CardTitle>
             <CardDescription>
-              Ask about Ben&apos;s AI automation work and nonprofit projects.
+              Ben&apos;s AI counterpart — answers from his work in healthcare,
+              legal, and operations, with live AI news.
             </CardDescription>
           </div>
           <div className="flex shrink-0 items-center gap-2">
@@ -558,17 +559,16 @@ export function ChatConsole({ className }: { className?: string }) {
                   >
                     <div className="flex items-center gap-2 label-caps uppercase text-primary">
                       <Sparkles className="size-3.5" />
-                      Open Brain
+                      O.Ben
                     </div>
                     <div className="rounded-2xl rounded-tl-sm border border-secondary/60 bg-secondary/30 p-4 text-sm leading-relaxed text-foreground">
-                      <p className="font-medium">Ask anything about Ben&apos;s work.</p>
+                      <p className="font-medium">I&apos;m O.Ben — Ben&apos;s AI counterpart.</p>
                       <p className="mt-1 text-muted-foreground">
-                        I can retrieve project details, technical stack
-                        explanations, and impact metrics from Ben Tzion
-                        Elchonen&apos;s portfolio. Try{" "}
+                        Ask about AI for healthcare, legal, or operations —
+                        or about today&apos;s AI news, which I&apos;ll pull from
+                        the live feed and cite. Try{" "}
                         <span className="font-medium italic text-primary">
-                          &quot;What kinds of nonprofit automation projects has
-                          Ben built?&quot;
+                          &quot;What did OpenAI ship this week?&quot;
                         </span>
                       </p>
                     </div>
@@ -653,7 +653,7 @@ export function ChatConsole({ className }: { className?: string }) {
                 placeholder={
                   isOperator
                     ? "Ask the assistant about leads, conversations, or your knowledge base..."
-                    : "Ask about Ben's work..."
+                    : "Ask O.Ben about AI for your business — or what's new today..."
                 }
                 className="max-h-36 min-h-12 resize-none"
                 disabled={!conversationId || isSubmitting}
