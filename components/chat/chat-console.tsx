@@ -5,9 +5,8 @@ import { useUser } from "@clerk/nextjs";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Command,
-  Cpu,
   DatabaseZap,
-  GraduationCap,
+  Menu,
   Mic,
   RotateCcw,
   Send,
@@ -35,7 +34,6 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -46,6 +44,15 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Popover,
   PopoverContent,
@@ -512,33 +519,69 @@ export function ChatConsole({ className }: { className?: string }) {
           className,
         )}
       >
-      <CardHeader className="border-b bg-muted/30">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <CardTitle className="font-heading text-primary">
+      <CardHeader className="gap-0 border-b bg-muted/30 px-3 py-2 sm:px-4 sm:py-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <Badge variant="secondary" className="gap-1.5 shrink-0">
+              <Sparkles className="size-3.5" />
+              O.Ben
+            </Badge>
+            <CardTitle className="truncate font-heading text-sm text-primary">
               Talk to O.Ben
             </CardTitle>
-            <CardDescription>
-              Ben&apos;s AI counterpart — answers from his work in healthcare,
-              legal, and operations, with live AI news.
-            </CardDescription>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="min-h-9 gap-1.5"
-              onClick={restartChat}
-              aria-label="Restart chat"
-            >
-              <RotateCcw className="size-3.5" />
-              Restart
-            </Button>
-            <Badge variant="secondary" className="gap-1.5">
-              <Sparkles className="size-3.5" />
-              RAG
-            </Badge>
+          <div className="flex shrink-0 items-center gap-1">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="size-8"
+                  aria-label="Chat options"
+                >
+                  <Menu className="size-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>Tone</DropdownMenuLabel>
+                {(["auto", "basic", "technical"] as const).map((mode) => (
+                  <DropdownMenuCheckboxItem
+                    key={mode}
+                    checked={audienceMode === mode}
+                    onCheckedChange={(checked) => {
+                      if (checked) setAudienceMode(mode);
+                    }}
+                  >
+                    {mode === "auto"
+                      ? "Auto — match the question"
+                      : mode === "basic"
+                      ? "Simple — plain language"
+                      : "Technical — full detail"}
+                  </DropdownMenuCheckboxItem>
+                ))}
+                {isOperator ? (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Operator queries</DropdownMenuLabel>
+                    {operatorSuggestedQueries.map((query) => (
+                      <DropdownMenuItem
+                        key={query}
+                        onSelect={() => setDraft(query)}
+                        className="text-xs"
+                      >
+                        {query}
+                      </DropdownMenuItem>
+                    ))}
+                  </>
+                ) : null}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => void restartChat()}>
+                  <RotateCcw className="size-3.5" />
+                  Restart chat
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </CardHeader>
@@ -607,39 +650,9 @@ export function ChatConsole({ className }: { className?: string }) {
             </div>
           </div>
         ) : null}
-        <form className="border-t p-3" onSubmit={handleSubmit}>
+        <form className="border-t p-2" onSubmit={handleSubmit}>
           <div className="flex items-end gap-2">
-            <div className="min-w-0 flex-1 space-y-2">
-              <AudienceModeSelector
-                value={audienceMode}
-                onChange={setAudienceMode}
-              />
-              {isOperator ? (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge className="border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-900/60 dark:bg-purple-950/30 dark:text-purple-300">
-                      Operator mode
-                    </Badge>
-                    <span className="text-xs text-muted-foreground">
-                      Suggested queries
-                    </span>
-                  </div>
-                  <div className="flex gap-2 overflow-x-auto pb-1">
-                    {operatorSuggestedQueries.map((query) => (
-                      <Button
-                        key={query}
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        className="min-h-11 shrink-0"
-                        onClick={() => setDraft(query)}
-                      >
-                        {query}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
+            <div className="min-w-0 flex-1">
               <Textarea
                 ref={composerRef}
                 value={draft}
@@ -771,54 +784,6 @@ function QuickQuestionDialog({
         </div>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function AudienceModeSelector({
-  value,
-  onChange,
-}: {
-  value: AudienceMode;
-  onChange: (value: AudienceMode) => void;
-}) {
-  const options: Array<{
-    value: AudienceMode;
-    label: string;
-    icon: typeof Sparkles;
-  }> = [
-    { value: "auto", label: "Auto", icon: Sparkles },
-    { value: "basic", label: "Simple", icon: GraduationCap },
-    { value: "technical", label: "Technical", icon: Cpu },
-  ];
-
-  return (
-    <div
-      className="flex w-fit items-center rounded-md border bg-muted/30 p-1"
-      aria-label="Audience mode"
-      role="radiogroup"
-    >
-      {options.map((option) => {
-        const Icon = option.icon;
-        const isSelected = value === option.value;
-
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={isSelected}
-            className={cn(
-              "inline-flex min-h-8 items-center gap-1.5 rounded px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-              isSelected && "bg-background text-foreground shadow-sm",
-            )}
-            onClick={() => onChange(option.value)}
-          >
-            <Icon className="size-3.5" />
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
   );
 }
 
