@@ -4,7 +4,6 @@ import { createParser, type EventSourceMessage } from "eventsource-parser";
 import { useUser } from "@clerk/nextjs";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  Command,
   DatabaseZap,
   Menu,
   Mic,
@@ -37,13 +36,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -132,12 +124,6 @@ const operatorSuggestedQueries = [
   "What's in the knowledge base about voice agents",
 ];
 
-const visitorSuggestedQueries = [
-  "What kind of AI automation does Ben build?",
-  "How does Ben work with healthcare and homecare operators?",
-  "What's a free consultation with Ben actually look like?",
-  "What's new in AI this week?",
-];
 
 export function ChatConsole({ className }: { className?: string }) {
   const sessionId = useSessionId();
@@ -153,7 +139,6 @@ export function ChatConsole({ className }: { className?: string }) {
   const [audienceMode, setAudienceMode] = useState<AudienceMode>("auto");
   const [localMessages, setLocalMessages] = useState<LocalMessage[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
   const { isAuthenticated: isConvexAuthenticated } = useConvexAuth();
   const isOperator = Boolean(isSignedIn);
   const voice = useVoiceInput();
@@ -211,12 +196,6 @@ export function ChatConsole({ className }: { className?: string }) {
       if (event.key === "Escape" && voice.isListening) {
         event.preventDefault();
         voice.stop();
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        setPaletteOpen(true);
         return;
       }
 
@@ -493,12 +472,6 @@ export function ChatConsole({ className }: { className?: string }) {
     voice.start();
   };
 
-  const chooseQuestion = (question: string) => {
-    setDraft(question);
-    setPaletteOpen(false);
-    window.setTimeout(() => composerRef.current?.focus(), 50);
-  };
-
   const restartChat = () => {
     voice.stop();
     resetOpenBrainSessionId();
@@ -506,7 +479,6 @@ export function ChatConsole({ className }: { className?: string }) {
     setDraft("");
     setLocalMessages([]);
     setIsSubmitting(false);
-    setPaletteOpen(false);
     toast.success("Started a new chat.");
     window.setTimeout(() => composerRef.current?.focus(), 100);
   };
@@ -673,16 +645,6 @@ export function ChatConsole({ className }: { className?: string }) {
                 aria-label="Chat composer"
               />
             </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              className="min-h-11 min-w-11 shrink-0"
-              onClick={() => setPaletteOpen(true)}
-              aria-label="Open quick-question palette"
-            >
-              <Command className="size-4" />
-            </Button>
             {voice.isSupported ? (
               <Button
                 type="button"
@@ -730,12 +692,6 @@ export function ChatConsole({ className }: { className?: string }) {
         </form>
       </CardContent>
       </Card>
-      <QuickQuestionDialog
-        open={paletteOpen}
-        onOpenChange={setPaletteOpen}
-        questions={isOperator ? operatorSuggestedQueries : visitorSuggestedQueries}
-        onChoose={chooseQuestion}
-      />
     </>
   );
 }
@@ -747,43 +703,6 @@ function VoiceWaveform() {
       <span className="voice-wave-bar [animation-delay:120ms]" />
       <span className="voice-wave-bar [animation-delay:240ms]" />
     </span>
-  );
-}
-
-function QuickQuestionDialog({
-  open,
-  onOpenChange,
-  questions,
-  onChoose,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  questions: string[];
-  onChoose: (question: string) => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Quick questions</DialogTitle>
-          <DialogDescription>
-            Choose a starter prompt, then press Enter to send from the composer.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-2">
-          {questions.map((question) => (
-            <button
-              key={question}
-              type="button"
-              className="min-h-11 w-full rounded-md border bg-background px-3 py-2 text-left text-sm hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-              onClick={() => onChoose(question)}
-            >
-              {question}
-            </button>
-          ))}
-        </div>
-      </DialogContent>
-    </Dialog>
   );
 }
 
