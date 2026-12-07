@@ -39,12 +39,22 @@ export const getPublicPersona = query({
 
     if (!twin || !twin.publicPersona) return null;
 
-    return {
-      publicPersona: twin.publicPersona,
-      status: twin.status ?? null,
-      syncedAt: twin.syncedAt,
-      source: twin.source,
-    };
+    return { publicPersona: twin.publicPersona };
+  },
+});
+
+/** Public: only whether a twin is connected and when it last changed. */
+export const getTwinStatus = query({
+  args: {},
+  handler: async (ctx) => {
+    const twin = await ctx.db
+      .query("twinProfiles")
+      .withIndex("by_key", (q) => q.eq("key", TWIN_KEY))
+      .unique();
+
+    if (!twin || !twin.publicPersona) return null;
+
+    return { syncedAt: twin.syncedAt };
   },
 });
 
@@ -92,19 +102,20 @@ export const _upsert = internalMutation({
       .withIndex("by_key", (q) => q.eq("key", TWIN_KEY))
       .unique();
 
-    const privateProfile =
-      args.privateProfile === undefined
-        ? existing?.privateProfile
-        : args.appendPrivate
-          ? `${existing?.privateProfile ?? ""}${args.privateProfile}`
-          : args.privateProfile;
+    // Empty values never replace stored ones: a partial read must not wipe
+    // the profile.
+    const privateProfile = !args.privateProfile
+      ? existing?.privateProfile
+      : args.appendPrivate
+        ? `${existing?.privateProfile ?? ""}${args.privateProfile}`
+        : args.privateProfile;
 
     const doc = {
       key: TWIN_KEY,
       airtableRecordId: AIRTABLE_RECORD_ID,
-      name: args.name ?? existing?.name ?? "",
-      status: args.status ?? existing?.status,
-      publicPersona: (args.publicPersona ?? existing?.publicPersona ?? "").slice(
+      name: args.name || existing?.name || "",
+      status: args.status || existing?.status,
+      publicPersona: (args.publicPersona || existing?.publicPersona || "").slice(
         0,
         MAX_PUBLIC_PERSONA_CHARS,
       ),
@@ -114,6 +125,15 @@ export const _upsert = internalMutation({
     };
 
     if (existing) {
+      // Nothing changed: leave the row (and its date) alone.
+      if (
+        existing.name === doc.name &&
+        existing.status === doc.status &&
+        existing.publicPersona === doc.publicPersona &&
+        existing.privateProfile === doc.privateProfile
+      ) {
+        return existing._id;
+      }
       await ctx.db.replace(existing._id, doc);
       return existing._id;
     }
@@ -136,6 +156,7 @@ export const syncFromAirtable = internalAction({
     const url = `https://api.airtable.com/v0/${AIRTABLE_BASE_ID}/${AIRTABLE_TABLE_ID}/${AIRTABLE_RECORD_ID}?returnFieldsByFieldId=true`;
     const response = await fetch(url, {
       headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!response.ok) {

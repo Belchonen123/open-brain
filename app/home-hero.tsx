@@ -790,7 +790,7 @@ function IntroPanel({ focusChat }: { focusChat: () => void }) {
 
 function InferenceStatsCard() {
   // Shows whether the chat's voice is coming from Ben's digital twin record.
-  const twin = useQuery(api.twin.getPublicPersona, {});
+  const twin = useQuery(api.twin.getTwinStatus, {});
   const twinLabel =
     twin === undefined
       ? "Checking…"
