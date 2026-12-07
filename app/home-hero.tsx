@@ -23,7 +23,9 @@ import {
   Workflow,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+
+import { CHAT_MODEL_LABEL } from "@/lib/chat/model-config";
 
 import { caseStudies } from "@/lib/case-studies";
 import { PORTFOLIO_GROUPS } from "@/lib/portfolio-apps";
@@ -433,6 +435,14 @@ function ChatFirstHero({
   const [openPanel, setOpenPanel] = useState<PanelKey | null>(null);
   const [mode, setMode] = useState<"chat" | "news">("chat");
 
+  // On wide screens the column beside the chat would otherwise sit empty, so
+  // show the live retrieval view there from the start.
+  useEffect(() => {
+    if (window.matchMedia("(min-width: 1024px)").matches) {
+      setOpenPanel((current) => current ?? "retrieval");
+    }
+  }, []);
+
   const toggle = (key: PanelKey) => {
     setOpenPanel((current) => (current === key ? null : key));
     if (key === "upload") {
@@ -787,9 +797,9 @@ function InferenceStatsCard() {
           </span>
         </div>
         {[
-          ["Base Model", "Claude Opus 4.x"],
-          ["Embedding", "1536 · text-embedding-3-small"],
-          ["Vector DB", "Convex Vector Search"],
+          ["Chat model", CHAT_MODEL_LABEL],
+          ["Embedding", "text-embedding-3-large · 1024 dims"],
+          ["Vector store", "Convex vector search"],
         ].map(([label, value], index, arr) => (
           <div
             key={label}
@@ -808,27 +818,29 @@ function InferenceStatsCard() {
         <div className="flex items-center gap-2 text-primary">
           <Gauge className="size-4" />
           <span className="label-caps font-bold text-foreground">
-            Retrieval Metrics
+            Retrieval pipeline
           </span>
         </div>
-        <div className="flex items-center gap-3">
-          <div className="flex-1 rounded-xl bg-muted p-3 text-center">
-            <div className="font-heading text-xl font-bold text-primary">
-              0.82s
-            </div>
-            <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-              Avg Latency
-            </div>
+        {[
+          ["Search", "Vector + keyword, in parallel"],
+          ["Ranking", "Reciprocal Rank Fusion"],
+          ["Context", "Top 6 chunks, cited by number"],
+        ].map(([label, value], index, arr) => (
+          <div
+            key={label}
+            className={cn(
+              "flex items-center justify-between gap-3 pb-2 text-[13px]",
+              index < arr.length - 1 && "border-b border-border/40",
+            )}
+          >
+            <span className="text-muted-foreground">{label}</span>
+            <span className="text-right font-medium">{value}</span>
           </div>
-          <div className="flex-1 rounded-xl bg-muted p-3 text-center">
-            <div className="font-heading text-xl font-bold text-primary">
-              94.2%
-            </div>
-            <div className="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-              Faithfulness
-            </div>
-          </div>
-        </div>
+        ))}
+        <p className="text-xs leading-5 text-muted-foreground">
+          These are the settings in the code, not benchmark results. Open
+          Retrieval and ask a question to watch the scores for each chunk.
+        </p>
       </div>
     </div>
   );

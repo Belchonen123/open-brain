@@ -48,3 +48,6 @@ next-dev-*.log
 next-env.d.ts
 
 .vercel
+
+# local scratch files
+.next-*.html

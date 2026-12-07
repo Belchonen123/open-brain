@@ -1056,7 +1056,17 @@ async function streamAssistantResponse({
   });
 
   if (!response.ok || !response.body) {
-    throw new Error(`Chat request failed with status ${response.status}.`);
+    // The API explains limits (too long, too fast) in a JSON body; show that.
+    let detail: string | undefined;
+    try {
+      const body = (await response.json()) as { error?: string };
+      detail = typeof body.error === "string" ? body.error : undefined;
+    } catch {
+      detail = undefined;
+    }
+    throw new Error(
+      detail ?? `Chat request failed with status ${response.status}.`,
+    );
   }
 
   const reader = response.body.getReader();
