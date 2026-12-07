@@ -12,7 +12,11 @@ import { NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import { isCurrentUserAdmin } from "@/lib/admin";
 import type { Id } from "@/convex/_generated/dataModel";
-import { buildSystemPrompt, buildTools } from "@/lib/chat/agent-config";
+import {
+  buildSystemPrompt,
+  buildTools,
+  type TwinContext,
+} from "@/lib/chat/agent-config";
 import {
   buildContextBlock,
   parseCitations,
@@ -180,8 +184,9 @@ export async function POST(request: Request) {
         const recentMessages = await convex.query(api.chat.listMessages, {
           conversationId: typedConversationId,
         });
+        const twin = await loadTwin(convex, isOperator);
         const systemPrompt = [
-          buildSystemPrompt(isOperator, audienceMode),
+          buildSystemPrompt(isOperator, audienceMode, twin),
           buildContextBlock(retrievedChunks as RetrievedChunk[]),
         ].join("\n\n");
         const messages = buildMessages(recentMessages, userMessage);
@@ -280,6 +285,33 @@ ${REFUSAL_MESSAGE}` : REFUSAL_MESSAGE;
       "X-Accel-Buffering": "no",
     },
   });
+}
+
+/**
+ * Reads Ben's digital twin. The public persona is for everyone; the private
+ * profile query is only attempted for the operator and is refused by Convex
+ * for anyone else. A failure here must never break the chat.
+ */
+async function loadTwin(
+  convex: ConvexHttpClient,
+  isOperator: boolean,
+): Promise<TwinContext | undefined> {
+  try {
+    const [publicTwin, privateTwin] = await Promise.all([
+      convex.query(api.twin.getPublicPersona, {}),
+      isOperator
+        ? convex.query(api.twin.getPrivateProfile, {}).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    return {
+      publicPersona: publicTwin?.publicPersona ?? null,
+      privateProfile: privateTwin?.privateProfile ?? null,
+    };
+  } catch (error) {
+    console.error("Twin lookup failed; answering without it.", error);
+    return undefined;
+  }
 }
 
 async function handleToolUse({
