@@ -10,9 +10,9 @@ const contactEmail =
 const linkedInUrl = process.env.NEXT_PUBLIC_LINKEDIN_URL || "";
 const phoneNumber = "6465044236";
 const phoneLabel = "(646) 504-4236";
-const consultationHref =
-  process.env.NEXT_PUBLIC_CALENDAR_URL ||
-  `mailto:${contactEmail}?subject=Free%20consultation`;
+// With no booking calendar set, send people to the offer cards, whose buttons open the chat.
+// A mail link here did nothing on a computer with no mail app.
+const consultationHref = process.env.NEXT_PUBLIC_CALENDAR_URL || "/#offers";
 
 export function Footer() {
   const { isSignedIn } = useUser();

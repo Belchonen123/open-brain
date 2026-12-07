@@ -1,5 +1,6 @@
 "use client";
 
+import { externalLinkProps } from "@/lib/site/offers";
 import { SignInButton, UserButton, useUser } from "@clerk/nextjs";
 import { CalendarCheck, Link2, Mail, Menu, Moon, Phone, Sun } from "lucide-react";
 import Link from "next/link";
@@ -29,9 +30,9 @@ const contactEmail =
   process.env.NEXT_PUBLIC_CONTACT_EMAIL ||
   process.env.NEXT_PUBLIC_OPERATOR_EMAIL ||
   "belchonen18@gmail.com";
-const consultationHref =
-  process.env.NEXT_PUBLIC_CALENDAR_URL ||
-  `mailto:${contactEmail}?subject=Free%20consultation`;
+// With no booking calendar set, send people to the offer cards, whose buttons open the chat.
+// A mail link here did nothing on a computer with no mail app.
+const consultationHref = process.env.NEXT_PUBLIC_CALENDAR_URL || "/#offers";
 const phoneNumber = process.env.NEXT_PUBLIC_PHONE_NUMBER || "6465044236";
 const phoneLabel = "(646) 504-4236";
 
@@ -70,7 +71,7 @@ export function TopNav() {
             className="hidden gap-1.5 sm:inline-flex"
             asChild
           >
-            <a href={consultationHref} target="_blank" rel="noreferrer">
+            <a href={consultationHref} {...externalLinkProps(consultationHref)}>
               <CalendarCheck className="size-4" />
               Book consultation
             </a>
@@ -83,7 +84,7 @@ export function TopNav() {
             asChild
             aria-label="Book a free consultation"
           >
-            <a href={consultationHref} target="_blank" rel="noreferrer">
+            <a href={consultationHref} {...externalLinkProps(consultationHref)}>
               <CalendarCheck className="size-4" />
             </a>
           </Button>
@@ -133,8 +134,7 @@ export function TopNav() {
               <div className="border-t p-2">
                 <a
                   href={consultationHref}
-                  target="_blank"
-                  rel="noreferrer"
+                  {...externalLinkProps(consultationHref)}
                   onClick={() => setOpen(false)}
                   className="flex items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:brightness-110"
                 >

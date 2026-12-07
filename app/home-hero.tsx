@@ -30,6 +30,12 @@ import { CHAT_MODEL_LABEL } from "@/lib/chat/model-config";
 import { caseStudies } from "@/lib/case-studies";
 import { PORTFOLIO_GROUPS } from "@/lib/portfolio-apps";
 import { trackEvent } from "@/lib/analytics";
+import {
+  externalLinkProps,
+  offerAction,
+  offerEmailHref,
+  offerTiers,
+} from "@/lib/site/offers";
 import { cn } from "@/lib/utils";
 import { NewsReader } from "@/components/news/news-reader";
 import { CitationHighlightProvider } from "@/components/chat/citation-highlight-context";
@@ -52,9 +58,20 @@ const CONTACT_EMAIL =
   process.env.NEXT_PUBLIC_CONTACT_EMAIL ||
   process.env.NEXT_PUBLIC_OPERATOR_EMAIL ||
   "belchonen18@gmail.com";
-const CONSULTATION_HREF =
-  process.env.NEXT_PUBLIC_CALENDAR_URL ||
-  `mailto:${CONTACT_EMAIL}?subject=Free%20consultation`;
+const CALENDAR_URL = process.env.NEXT_PUBLIC_CALENDAR_URL;
+
+// Scrolls to the chat and puts a question in the box. The visitor still presses send.
+function askChat(prompt: string) {
+  const chat = document.getElementById("chat-showcase");
+
+  chat?.scrollIntoView({ behavior: "smooth", block: "start" });
+  window.dispatchEvent(
+    new CustomEvent("open-brain:prefill-chat", { detail: { prompt } }),
+  );
+  window.setTimeout(() => {
+    chat?.querySelector("textarea")?.focus();
+  }, 450);
+}
 
 export function HomeHero() {
   const router = useRouter();
@@ -590,30 +607,6 @@ function PanelControls({
   );
 }
 
-const offerTiers = [
-  {
-    name: "Free Consultation",
-    tagline: "30 minutes. We find the leak.",
-    cta: "Book the call",
-  },
-  {
-    name: "Paid Pilot",
-    tagline: "Fixed fee, fixed scope, two weeks.",
-    cta: "Scope a pilot",
-  },
-  {
-    name: "Implementation",
-    tagline:
-      "Intake automation, billing reconciliation, document generation, voice agents.",
-    cta: "Plan the build",
-  },
-  {
-    name: "Partnership",
-    tagline: "By invitation, after a successful engagement.",
-    cta: "Ask about partnership",
-  },
-];
-
 function OfferLadder() {
   return (
     <section
@@ -639,25 +632,50 @@ function OfferLadder() {
                 <p className="flex-1 text-sm leading-6 text-muted-foreground">
                   {tier.tagline}
                 </p>
-                <Button size="sm" className="w-fit gap-2" asChild>
-                  <a
-                    href={CONSULTATION_HREF}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() =>
-                      trackEvent("tier_card_clicked", { tier: tier.name })
-                    }
-                  >
-                    {tier.cta}
-                    <CalendarCheck className="size-4" />
-                  </a>
-                </Button>
+                <OfferButton tier={tier} />
+                <a
+                  href={offerEmailHref(tier, CONTACT_EMAIL)}
+                  className="w-fit text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  or email Ben
+                </a>
               </CardContent>
             </Card>
           ))}
         </div>
       </div>
     </section>
+  );
+}
+
+function OfferButton({ tier }: { tier: (typeof offerTiers)[number] }) {
+  const action = offerAction(tier, CALENDAR_URL);
+  const track = () => trackEvent("tier_card_clicked", { tier: tier.name });
+
+  if (action.kind === "calendar") {
+    return (
+      <Button size="sm" className="w-fit gap-2" asChild>
+        <a href={action.href} {...externalLinkProps(action.href)} onClick={track}>
+          {tier.cta}
+          <CalendarCheck className="size-4" />
+        </a>
+      </Button>
+    );
+  }
+
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className="w-fit gap-2"
+      onClick={() => {
+        track();
+        askChat(action.prompt);
+      }}
+    >
+      {tier.cta}
+      <Bot className="size-4" />
+    </Button>
   );
 }
 
@@ -727,6 +745,37 @@ function PortfolioAppsSection() {
   );
 }
 
+function ConsultButton() {
+  const action = offerAction(offerTiers[0], CALENDAR_URL);
+  const track = () => trackEvent("consult_cta_clicked", { section: "intro" });
+
+  if (action.kind === "calendar") {
+    return (
+      <Button size="sm" className="gap-2" asChild>
+        <a href={action.href} {...externalLinkProps(action.href)} onClick={track}>
+          <CalendarCheck className="size-4" />
+          Book a free consultation
+        </a>
+      </Button>
+    );
+  }
+
+  return (
+    <Button
+      type="button"
+      size="sm"
+      className="gap-2"
+      onClick={() => {
+        track();
+        askChat(action.prompt);
+      }}
+    >
+      <CalendarCheck className="size-4" />
+      Book a free consultation
+    </Button>
+  );
+}
+
 function IntroPanel({ focusChat }: { focusChat: () => void }) {
   return (
     <div className="space-y-4">
@@ -743,17 +792,7 @@ function IntroPanel({ focusChat }: { focusChat: () => void }) {
         with AI. You&apos;re talking to it.
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" className="gap-2" asChild>
-          <a
-            href={CONSULTATION_HREF}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => trackEvent("consult_cta_clicked", { section: "intro" })}
-          >
-            <CalendarCheck className="size-4" />
-            Book a free consultation
-          </a>
-        </Button>
+        <ConsultButton />
         <Button size="sm" variant="outline" className="gap-2" onClick={focusChat}>
           Talk to O.Ben
           <Bot className="size-4" />
