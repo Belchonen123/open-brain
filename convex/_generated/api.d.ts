@@ -25,6 +25,7 @@ import type * as leadDetails from "../leadDetails.js";
 import type * as leadScoring from "../leadScoring.js";
 import type * as leadStatus from "../leadStatus.js";
 import type * as leads from "../leads.js";
+import type * as lib_adminEmails from "../lib/adminEmails.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_queryExpansion from "../lib/queryExpansion.js";
@@ -58,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   leadScoring: typeof leadScoring;
   leadStatus: typeof leadStatus;
   leads: typeof leads;
+  "lib/adminEmails": typeof lib_adminEmails;
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;
   "lib/queryExpansion": typeof lib_queryExpansion;
