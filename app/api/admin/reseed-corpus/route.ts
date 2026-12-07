@@ -6,6 +6,7 @@ import { auth } from "@clerk/nextjs/server";
 import { fetchMutation } from "convex/nextjs";
 
 import { api } from "@/convex/_generated/api";
+import { isCurrentUserAdmin } from "@/lib/admin";
 
 export const runtime = "nodejs";
 
@@ -23,6 +24,9 @@ export async function POST() {
   const { userId, getToken } = await auth();
   if (!userId) {
     return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+  if (!(await isCurrentUserAdmin())) {
+    return Response.json({ error: "forbidden" }, { status: 403 });
   }
   const token = await getToken({ template: "convex" });
   if (!token) {
