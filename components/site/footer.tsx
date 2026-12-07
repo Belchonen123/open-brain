@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
 
 const contactEmail =
   process.env.NEXT_PUBLIC_CONTACT_EMAIL || "belchonen18@gmail.com";
-const linkedInUrl =
-  process.env.NEXT_PUBLIC_LINKEDIN_URL || "https://www.linkedin.com/";
+// Shown only when a real profile address is configured.
+const linkedInUrl = process.env.NEXT_PUBLIC_LINKEDIN_URL || "";
 const phoneNumber = "6465044236";
 const phoneLabel = "(646) 504-4236";
 const consultationHref =
@@ -46,7 +46,9 @@ export function Footer() {
         <div className="space-y-2 text-sm">
           <p className="font-medium">Contact</p>
           <FooterLink href={`mailto:${contactEmail}`}>{contactEmail}</FooterLink>
-          <FooterLink href={linkedInUrl}>LinkedIn</FooterLink>
+          {linkedInUrl ? (
+            <FooterLink href={linkedInUrl}>LinkedIn</FooterLink>
+          ) : null}
           <FooterLink href={`tel:${phoneNumber}`}>{phoneLabel}</FooterLink>
         </div>
       </div>

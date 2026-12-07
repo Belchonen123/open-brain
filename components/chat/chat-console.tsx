@@ -2,6 +2,7 @@
 
 import { createParser, type EventSourceMessage } from "eventsource-parser";
 import { useUser } from "@clerk/nextjs";
+import { CHAT_MAX_MESSAGE_CHARS } from "@/lib/chat/model-config";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   DatabaseZap,
@@ -627,6 +628,7 @@ export function ChatConsole({ className }: { className?: string }) {
             <div className="min-w-0 flex-1">
               <Textarea
                 ref={composerRef}
+                maxLength={CHAT_MAX_MESSAGE_CHARS}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
@@ -1056,7 +1058,17 @@ async function streamAssistantResponse({
   });
 
   if (!response.ok || !response.body) {
-    throw new Error(`Chat request failed with status ${response.status}.`);
+    // The API explains limits (too long, too fast) in a JSON body; show that.
+    let detail: string | undefined;
+    try {
+      const body = (await response.json()) as { error?: string };
+      detail = typeof body.error === "string" ? body.error : undefined;
+    } catch {
+      detail = undefined;
+    }
+    throw new Error(
+      detail ?? `Chat request failed with status ${response.status}.`,
+    );
   }
 
   const reader = response.body.getReader();

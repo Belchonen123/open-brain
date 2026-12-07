@@ -12,12 +12,48 @@ import { NextResponse } from "next/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { buildSystemPrompt, buildTools } from "@/lib/chat/agent-config";
+import {
+  buildContextBlock,
+  parseCitations,
+  type RetrievedChunk,
+} from "@/lib/chat/citations";
+import {
+  CHAT_EFFORT,
+  CHAT_MAX_MESSAGE_CHARS,
+  CHAT_MAX_TOKENS,
+  CHAT_MAX_TOOL_HOPS,
+  CHAT_MODEL,
+} from "@/lib/chat/model-config";
+import {
+  clientKeyFromHeaders,
+  createRateLimiter,
+} from "@/lib/chat/rate-limit";
+import {
+  sanitizeAudienceMode,
+  sanitizeFindDocumentChunksInput,
+  sanitizeFindLeadsInput,
+  sanitizeGetLeadInput,
+  sanitizeLeadPatch,
+  sanitizeSearchConversationsInput,
+  sanitizeSearchNewsInput,
+  sanitizeSummarizeLeadActivityInput,
+  sanitizeWriteProposal,
+  type WritableToolName,
+} from "@/lib/chat/sanitize";
 
 export const runtime = "nodejs";
 
-const MODEL = "claude-sonnet-4-6";
-const MAX_TOKENS = 1200;
-const MAX_TOOL_HOPS = 4;
+// Visitors: 20 messages per 5 minutes per address. Signed-in operators: 60.
+const visitorLimiter = createRateLimiter({ limit: 20, windowMs: 5 * 60 * 1000 });
+const operatorLimiter = createRateLimiter({ limit: 60, windowMs: 5 * 60 * 1000 });
+
+// Convex document ids are lowercase letters and digits.
+const CONVEX_ID_PATTERN = /^[a-z0-9]{16,64}$/;
+
+const GENERIC_CHAT_ERROR =
+  "The assistant could not finish that reply. Please try again in a moment.";
+const REFUSAL_MESSAGE =
+  "I can't help with that one. Ask me about Ben's work, AI for your operations, or today's AI news.";
 
 type ChatRequestBody = {
   conversationId?: string;
@@ -26,71 +62,10 @@ type ChatRequestBody = {
   audienceMode?: "auto" | "basic" | "technical";
 };
 
-type RetrievedChunk = {
-  chunkId: Id<"chunks">;
-  documentId: Id<"documents">;
-  documentTitle: string;
-  text: string;
-  ordinal: number;
-  vectorScore: number;
-  bm25Score: number;
-  fusedScore: number;
-  rank: number;
-  queryText: string;
-  audienceLevel: "basic" | "technical" | "general";
-};
-
 type TokenUsage = {
   input: number;
   output: number;
 };
-
-type LeadPatch = {
-  name?: string | null;
-  email?: string | null;
-  company?: string | null;
-  interest?: string | null;
-  projectType?: string | null;
-  budgetSignal?: string | null;
-  notes?: string | null;
-};
-
-type LeadStatus =
-  | "new"
-  | "contacted"
-  | "consult_booked"
-  | "consult_done"
-  | "pilot"
-  | "implementation"
-  | "partner"
-  | "closed_won"
-  | "closed_lost"
-  | "qualified"
-  | "closed";
-
-const LEAD_STATUS_VALUES: ReadonlyArray<LeadStatus> = [
-  "new",
-  "contacted",
-  "consult_booked",
-  "consult_done",
-  "pilot",
-  "implementation",
-  "partner",
-  "closed_won",
-  "closed_lost",
-  "qualified",
-  "closed",
-];
-
-type FindLeadsInput = {
-  query?: string;
-  status?: LeadStatus;
-  minScore?: number;
-  daysAgo?: number;
-  limit?: number;
-};
-
-type WritableToolName = "update_lead" | "create_lead" | "add_activity";
 
 export async function POST(request: Request) {
   const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
@@ -129,6 +104,13 @@ export async function POST(request: Request) {
     );
   }
 
+  if (!CONVEX_ID_PATTERN.test(conversationId)) {
+    return NextResponse.json(
+      { error: "conversationId is not valid." },
+      { status: 400 },
+    );
+  }
+
   if (!userMessage) {
     return NextResponse.json(
       { error: "userMessage is required." },
@@ -136,10 +118,34 @@ export async function POST(request: Request) {
     );
   }
 
+  if (userMessage.length > CHAT_MAX_MESSAGE_CHARS) {
+    return NextResponse.json(
+      {
+        error: `Messages are limited to ${CHAT_MAX_MESSAGE_CHARS} characters. Please shorten it and try again.`,
+      },
+      { status: 413 },
+    );
+  }
+
   const convex = new ConvexHttpClient(convexUrl);
   const anthropic = new Anthropic({ apiKey: anthropicApiKey });
   const { getToken, userId } = await auth();
   const isOperator = Boolean(userId);
+  const limit = isOperator
+    ? operatorLimiter(`user:${userId}`)
+    : visitorLimiter(`ip:${clientKeyFromHeaders(request.headers)}`);
+
+  if (!limit.allowed) {
+    return NextResponse.json(
+      {
+        error: `You are sending messages quickly. Please wait ${limit.retryAfterSeconds} seconds and try again.`,
+      },
+      {
+        status: 429,
+        headers: { "Retry-After": String(limit.retryAfterSeconds) },
+      },
+    );
+  }
   const convexToken = isOperator
     ? await getToken({ template: "convex" })
     : null;
@@ -179,7 +185,7 @@ export async function POST(request: Request) {
         let assistantText = "";
         let tokenUsage: TokenUsage | undefined;
 
-        for (let turn = 0; turn < MAX_TOOL_HOPS; turn += 1) {
+        for (let turn = 0; turn < CHAT_MAX_TOOL_HOPS; turn += 1) {
           const result = await streamClaudeTurn({
             anthropic,
             messages,
@@ -189,6 +195,16 @@ export async function POST(request: Request) {
           });
           assistantText += result.text;
           tokenUsage = mergeUsage(tokenUsage, result.tokenUsage);
+
+          if (result.message.stop_reason === "refusal") {
+            // The model declined; anything streamed so far is incomplete.
+            const note = assistantText.trim() ? `
+
+${REFUSAL_MESSAGE}` : REFUSAL_MESSAGE;
+            assistantText += note;
+            send("delta", { text: note });
+            break;
+          }
 
           if (result.toolUses.length === 0) {
             break;
@@ -246,12 +262,8 @@ export async function POST(request: Request) {
         controller.close();
       } catch (error) {
         console.error("Chat route failed.", error);
-        send("error", {
-          error:
-            error instanceof Error
-              ? error.message
-              : "The chat request failed.",
-        });
+        // Log the detail server-side; never send raw provider errors to visitors.
+        send("error", { error: GENERIC_CHAT_ERROR });
         controller.close();
       }
     },
@@ -413,21 +425,6 @@ async function proposePendingWrite({
   };
 }
 
-function buildContextBlock(retrievedChunks: RetrievedChunk[]) {
-  if (retrievedChunks.length === 0) {
-    return "Context:\nNo relevant context chunks were retrieved.";
-  }
-
-  const context = retrievedChunks
-    .map(
-      (chunk, index) =>
-        `[${index + 1}] ${chunk.documentTitle}\n${chunk.text.trim()}`,
-    )
-    .join("\n\n");
-
-  return `Context:\n${context}`;
-}
-
 function buildMessages(
   recentMessages: Array<{ role: "user" | "assistant"; content: string }>,
   userMessage: string,
@@ -467,8 +464,9 @@ async function streamClaudeTurn({
   let text = "";
   let tokenUsage: TokenUsage | undefined;
   const anthropicStream = anthropic.messages.stream({
-    model: MODEL,
-    max_tokens: MAX_TOKENS,
+    model: CHAT_MODEL,
+    max_tokens: CHAT_MAX_TOKENS,
+    output_config: { effort: CHAT_EFFORT },
     system: systemPrompt,
     messages,
     tools,
@@ -503,28 +501,6 @@ async function streamClaudeTurn({
   };
 }
 
-function parseCitations(responseText: string, retrievedChunks: RetrievedChunk[]) {
-  const citations = new Map<number, Id<"chunks">>();
-  const citationPattern = /\[(\d+)\]/g;
-  let match: RegExpExecArray | null;
-
-  while ((match = citationPattern.exec(responseText)) !== null) {
-    const citationNumber = Number(match[1]);
-    const chunk = retrievedChunks[citationNumber - 1];
-
-    if (chunk) {
-      citations.set(citationNumber, chunk.chunkId);
-    }
-  }
-
-  return Array.from(citations.entries()).map(
-    ([ordinalInResponse, chunkId]) => ({
-      chunkId,
-      ordinalInResponse,
-    }),
-  );
-}
-
 function usageFromMessage(message: Message, fallback?: TokenUsage) {
   return {
     input: message.usage.input_tokens ?? fallback?.input ?? 0,
@@ -543,275 +519,3 @@ function mergeUsage(current: TokenUsage | undefined, next: TokenUsage) {
   };
 }
 
-function sanitizeLeadPatch(input: unknown): LeadPatch {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return {};
-  }
-
-  const source = input as Record<string, unknown>;
-  const patch: LeadPatch = {};
-  const fields: Array<keyof LeadPatch> = [
-    "name",
-    "email",
-    "company",
-    "interest",
-    "projectType",
-    "budgetSignal",
-    "notes",
-  ];
-
-  for (const field of fields) {
-    const value = source[field];
-
-    if (typeof value === "string" && value.trim()) {
-      patch[field] = value.trim();
-    }
-  }
-
-  return patch;
-}
-
-function sanitizeFindLeadsInput(input: unknown): FindLeadsInput {
-  const source = objectInput(input);
-  const args: FindLeadsInput = {};
-  const query = stringField(source, "query");
-  const status = leadStatusField(source, "status");
-  const minScore = numberField(source, "minScore");
-  const daysAgo = numberField(source, "daysAgo");
-  const limit = numberField(source, "limit");
-
-  if (query) args.query = query;
-  if (status) args.status = status;
-  if (typeof minScore === "number") args.minScore = minScore;
-  if (typeof daysAgo === "number") args.daysAgo = daysAgo;
-  if (typeof limit === "number") args.limit = limit;
-
-  return args;
-}
-
-function sanitizeGetLeadInput(input: unknown) {
-  const source = objectInput(input);
-  const leadId = stringField(source, "leadId");
-
-  if (!leadId) {
-    throw new Error("leadId is required.");
-  }
-
-  return {
-    leadId: leadId as Id<"leads">,
-  };
-}
-
-function sanitizeSearchConversationsInput(input: unknown) {
-  const source = objectInput(input);
-  const query = stringField(source, "query");
-
-  if (!query) {
-    throw new Error("query is required.");
-  }
-
-  return {
-    query,
-    limit: numberField(source, "limit"),
-  };
-}
-
-function sanitizeSearchNewsInput(input: unknown) {
-  const source = objectInput(input);
-  return {
-    query: stringField(source, "query") ?? "",
-    category: stringField(source, "category"),
-    sourceSlug: stringField(source, "sourceSlug"),
-    limit: numberField(source, "limit"),
-  };
-}
-
-function sanitizeSummarizeLeadActivityInput(input: unknown) {
-  const source = objectInput(input);
-
-  return {
-    daysAgo: numberField(source, "daysAgo"),
-  };
-}
-
-function sanitizeFindDocumentChunksInput(input: unknown) {
-  const source = objectInput(input);
-  const query = stringField(source, "query");
-
-  if (!query) {
-    throw new Error("query is required.");
-  }
-
-  return {
-    query,
-    k: numberField(source, "k"),
-  };
-}
-
-function sanitizeWriteProposal(toolName: WritableToolName, input: unknown) {
-  switch (toolName) {
-    case "update_lead":
-      return sanitizeUpdateLeadProposal(input);
-    case "create_lead":
-      return sanitizeCreateLeadProposal(input);
-    case "add_activity":
-      return sanitizeAddActivityProposal(input);
-  }
-}
-
-function sanitizeUpdateLeadProposal(input: unknown) {
-  const source = objectInput(input);
-  const leadId = stringField(source, "leadId");
-  const humanSummary = requiredHumanSummary(source);
-
-  if (!leadId) {
-    throw new Error("leadId is required.");
-  }
-
-  return {
-    humanSummary,
-    args: {
-      leadId,
-      patch: sanitizeLeadWritePatch(objectInput(source.patch)),
-    },
-  };
-}
-
-function sanitizeCreateLeadProposal(input: unknown) {
-  const source = objectInput(input);
-
-  return {
-    humanSummary: requiredHumanSummary(source),
-    args: sanitizeLeadWritePatch(source),
-  };
-}
-
-function sanitizeAddActivityProposal(input: unknown) {
-  const source = objectInput(input);
-  const leadId = stringField(source, "leadId");
-  const kind = activityKindField(source, "kind");
-  const content = stringField(source, "content");
-
-  if (!leadId) {
-    throw new Error("leadId is required.");
-  }
-
-  if (!kind) {
-    throw new Error("kind is required.");
-  }
-
-  if (!content) {
-    throw new Error("content is required.");
-  }
-
-  return {
-    humanSummary: requiredHumanSummary(source),
-    args: {
-      leadId,
-      kind,
-      content,
-      metadata: source.metadata,
-      occurredAt: numberField(source, "occurredAt"),
-    },
-  };
-}
-
-function sanitizeLeadWritePatch(source: Record<string, unknown>) {
-  const patch: Record<string, unknown> = {};
-
-  for (const field of [
-    "name",
-    "email",
-    "company",
-    "interest",
-    "projectType",
-    "budgetSignal",
-    "notes",
-    "assignedTo",
-  ]) {
-    const value = stringField(source, field);
-
-    if (value) {
-      patch[field] = value;
-    }
-  }
-
-  const status = leadStatusField(source, "status");
-  const nextFollowUpAt = numberField(source, "nextFollowUpAt");
-
-  if (status) patch.status = status;
-  if (typeof nextFollowUpAt === "number") patch.nextFollowUpAt = nextFollowUpAt;
-  if (Array.isArray(source.tags)) {
-    patch.tags = source.tags.filter(
-      (tag): tag is string => typeof tag === "string" && tag.trim().length > 0,
-    );
-  }
-
-  return patch;
-}
-
-function requiredHumanSummary(source: Record<string, unknown>) {
-  const humanSummary = stringField(source, "humanSummary");
-
-  if (!humanSummary) {
-    throw new Error("humanSummary is required.");
-  }
-
-  return humanSummary;
-}
-
-function objectInput(input: unknown): Record<string, unknown> {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    return {};
-  }
-
-  return input as Record<string, unknown>;
-}
-
-function stringField(source: Record<string, unknown>, key: string) {
-  const value = source[key];
-
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
-function numberField(source: Record<string, unknown>, key: string) {
-  const value = source[key];
-
-  return typeof value === "number" && Number.isFinite(value)
-    ? value
-    : undefined;
-}
-
-function leadStatusField(source: Record<string, unknown>, key: string) {
-  const value = source[key];
-
-  if (typeof value === "string" && (LEAD_STATUS_VALUES as ReadonlyArray<string>).includes(value)) {
-    return value as LeadStatus;
-  }
-
-  return undefined;
-}
-
-function activityKindField(source: Record<string, unknown>, key: string) {
-  const value = source[key];
-
-  if (
-    value === "note" ||
-    value === "email" ||
-    value === "call" ||
-    value === "status_change" ||
-    value === "follow_up" ||
-    value === "assignment" ||
-    value === "model_update"
-  ) {
-    return value;
-  }
-
-  return undefined;
-}
-
-function sanitizeAudienceMode(input: unknown): "auto" | "basic" | "technical" {
-  return input === "basic" || input === "technical" || input === "auto"
-    ? input
-    : "auto";
-}

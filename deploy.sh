@@ -4,6 +4,7 @@ set -euo pipefail
 echo "Running local verification..."
 npm run lint
 npx tsc --noEmit
+npm test
 npm run build
 
 echo "Deploying Convex functions/schema..."
