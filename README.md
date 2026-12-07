@@ -90,7 +90,7 @@ After a deploy, check:
 
 ## Honest status
 
-- **The operator area is not locked down yet.** Any signed-in account can open `/admin` and see captured leads and conversations. A fix that limits it to named operator emails is in an open pull request; until it is merged, treat the CRM data as visible to anyone who signs up.
+- **The operator area is limited to named emails.** `ADMIN_EMAILS` (comma-separated) must be set on both the web host and the Convex deployment; when it is missing, only the site owner's address is an operator.
 - **Uploads are open.** Anyone can upload a document without signing in; each upload costs a small amount of embedding spend.
 - **The rate limit is per server instance.** It slows one abusive client; it is not a global cap.
 - **No measured quality benchmark.** The site shows the pipeline settings, not accuracy numbers, because no evaluation set exists yet.

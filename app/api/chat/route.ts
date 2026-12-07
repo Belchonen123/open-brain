@@ -10,6 +10,7 @@ import { ConvexHttpClient } from "convex/browser";
 import { NextResponse } from "next/server";
 
 import { api } from "@/convex/_generated/api";
+import { isCurrentUserAdmin } from "@/lib/admin";
 import type { Id } from "@/convex/_generated/dataModel";
 import { buildSystemPrompt, buildTools } from "@/lib/chat/agent-config";
 import {
@@ -130,7 +131,9 @@ export async function POST(request: Request) {
   const convex = new ConvexHttpClient(convexUrl);
   const anthropic = new Anthropic({ apiKey: anthropicApiKey });
   const { getToken, userId } = await auth();
-  const isOperator = Boolean(userId);
+  // Operator tools (CRM search and proposed writes) are for accounts on the
+  // operator list only; any other signed-in account is treated as a visitor.
+  const isOperator = Boolean(userId) && (await isCurrentUserAdmin());
   const limit = isOperator
     ? operatorLimiter(`user:${userId}`)
     : visitorLimiter(`ip:${clientKeyFromHeaders(request.headers)}`);
