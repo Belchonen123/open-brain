@@ -2,6 +2,7 @@
 
 import { createParser, type EventSourceMessage } from "eventsource-parser";
 import { useUser } from "@clerk/nextjs";
+import { CHAT_MAX_MESSAGE_CHARS } from "@/lib/chat/model-config";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   DatabaseZap,
@@ -627,6 +628,7 @@ export function ChatConsole({ className }: { className?: string }) {
             <div className="min-w-0 flex-1">
               <Textarea
                 ref={composerRef}
+                maxLength={CHAT_MAX_MESSAGE_CHARS}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 onKeyDown={(event) => {
