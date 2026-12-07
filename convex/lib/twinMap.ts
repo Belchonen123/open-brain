@@ -64,3 +64,91 @@ export function mapAirtableTwin(fields: Record<string, unknown>): MappedTwin {
     privateProfile: clip(privateProfile, MAX_PRIVATE_PROFILE_CHARS),
   };
 }
+
+/** The stored twin row, without Convex's own fields. */
+export type StoredTwin = {
+  key: string;
+  airtableRecordId: string;
+  name: string;
+  status?: string;
+  publicPersona: string;
+  privateProfile?: string;
+  /**
+   * Set when the operator withdrew the public persona. While set, visitors get
+   * no twin text at all, whatever the stored copy says. Only the operator
+   * clears it; a sync never does.
+   */
+  publicWithdrawnAt?: number;
+  syncedAt: number;
+  source: "seed" | "airtable";
+};
+
+export type TwinUpdate = {
+  name?: string;
+  status?: string;
+  publicPersona?: string;
+  privateProfile?: string;
+  appendPrivate?: boolean;
+  source: "seed" | "airtable";
+};
+
+export const TWIN_KEY = "ben";
+export const DEFAULT_TWIN_RECORD_ID = "rec0AouVc4zcDLaHn";
+
+/** What visitors may see: the persona, or null when withdrawn or empty. */
+export function publicPersonaOf(twin: StoredTwin | null | undefined): string | null {
+  if (!twin || twin.publicWithdrawnAt !== undefined) return null;
+  const persona = twin.publicPersona.trim();
+  return persona ? twin.publicPersona : null;
+}
+
+/**
+ * Merges an update into the stored row. Empty values never replace stored
+ * ones, so a partial or failed read keeps the last good copy. The withdrawal
+ * mark is carried over untouched.
+ */
+export function mergeTwinUpdate(
+  existing: StoredTwin | null,
+  args: TwinUpdate,
+  now: number,
+  recordId: string = DEFAULT_TWIN_RECORD_ID,
+): StoredTwin {
+  const privateProfile = !args.privateProfile
+    ? existing?.privateProfile
+    : args.appendPrivate
+      ? `${existing?.privateProfile ?? ""}${args.privateProfile}`
+      : args.privateProfile;
+
+  const doc: StoredTwin = {
+    key: TWIN_KEY,
+    airtableRecordId: recordId,
+    name: args.name || existing?.name || "",
+    status: args.status || existing?.status,
+    publicPersona: (args.publicPersona || existing?.publicPersona || "").slice(
+      0,
+      MAX_PUBLIC_PERSONA_CHARS,
+    ),
+    privateProfile: privateProfile?.slice(0, MAX_PRIVATE_PROFILE_CHARS),
+    syncedAt: now,
+    source: args.source,
+  };
+  if (existing?.publicWithdrawnAt !== undefined) {
+    doc.publicWithdrawnAt = existing.publicWithdrawnAt;
+  }
+  return doc;
+}
+
+/** Operator action: withdraw (true) or republish (false) the public persona. */
+export function setWithdrawn(
+  existing: StoredTwin,
+  withdrawn: boolean,
+  now: number,
+): StoredTwin {
+  const doc: StoredTwin = { ...existing };
+  if (withdrawn) {
+    doc.publicWithdrawnAt = existing.publicWithdrawnAt ?? now;
+  } else {
+    delete doc.publicWithdrawnAt;
+  }
+  return doc;
+}

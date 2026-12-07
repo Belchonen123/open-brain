@@ -5,13 +5,17 @@ import {
   internalAction,
   internalMutation,
   internalQuery,
+  mutation,
   query,
+  type MutationCtx,
 } from "./_generated/server";
 import { requireAdmin } from "./lib/auth";
 import {
-  MAX_PRIVATE_PROFILE_CHARS,
-  MAX_PUBLIC_PERSONA_CHARS,
+  TWIN_KEY,
   mapAirtableTwin,
+  mergeTwinUpdate,
+  publicPersonaOf,
+  setWithdrawn,
 } from "./lib/twinMap";
 
 /**
@@ -21,7 +25,6 @@ import {
  * copies it here when AIRTABLE_TOKEN is set on this deployment. Visitors get
  * only the public persona; the full profile needs an operator sign-in.
  */
-const TWIN_KEY = "ben";
 const AIRTABLE_BASE_ID = process.env.AIRTABLE_TWIN_BASE_ID || "appYXOP2GnayT2Qpt";
 const AIRTABLE_TABLE_ID =
   process.env.AIRTABLE_TWIN_TABLE_ID || "tbl2fTbez2SiZPWJf";
@@ -37,9 +40,10 @@ export const getPublicPersona = query({
       .withIndex("by_key", (q) => q.eq("key", TWIN_KEY))
       .unique();
 
-    if (!twin || !twin.publicPersona) return null;
+    const publicPersona = publicPersonaOf(twin);
+    if (!publicPersona) return null;
 
-    return { publicPersona: twin.publicPersona };
+    return { publicPersona };
   },
 });
 
@@ -52,7 +56,7 @@ export const getTwinStatus = query({
       .withIndex("by_key", (q) => q.eq("key", TWIN_KEY))
       .unique();
 
-    if (!twin || !twin.publicPersona) return null;
+    if (!twin || !publicPersonaOf(twin)) return null;
 
     return { syncedAt: twin.syncedAt };
   },
@@ -70,7 +74,11 @@ export const getPrivateProfile = query({
 
     if (!twin || !twin.privateProfile) return null;
 
-    return { privateProfile: twin.privateProfile, syncedAt: twin.syncedAt };
+    return {
+      privateProfile: twin.privateProfile,
+      syncedAt: twin.syncedAt,
+      publicWithdrawnAt: twin.publicWithdrawnAt ?? null,
+    };
   },
 });
 
@@ -103,26 +111,8 @@ export const _upsert = internalMutation({
       .unique();
 
     // Empty values never replace stored ones: a partial read must not wipe
-    // the profile.
-    const privateProfile = !args.privateProfile
-      ? existing?.privateProfile
-      : args.appendPrivate
-        ? `${existing?.privateProfile ?? ""}${args.privateProfile}`
-        : args.privateProfile;
-
-    const doc = {
-      key: TWIN_KEY,
-      airtableRecordId: AIRTABLE_RECORD_ID,
-      name: args.name || existing?.name || "",
-      status: args.status || existing?.status,
-      publicPersona: (args.publicPersona || existing?.publicPersona || "").slice(
-        0,
-        MAX_PUBLIC_PERSONA_CHARS,
-      ),
-      privateProfile: privateProfile?.slice(0, MAX_PRIVATE_PROFILE_CHARS),
-      syncedAt: Date.now(),
-      source: args.source,
-    };
+    // the profile. A withdrawn persona stays withdrawn (see lib/twinMap).
+    const doc = mergeTwinUpdate(existing, args, Date.now(), AIRTABLE_RECORD_ID);
 
     if (existing) {
       // Nothing changed: leave the row (and its date) alone.
@@ -140,6 +130,38 @@ export const _upsert = internalMutation({
 
     return await ctx.db.insert("twinProfiles", doc);
   },
+});
+
+async function applyWithdrawn(ctx: MutationCtx, withdrawn: boolean) {
+  const existing = await ctx.db
+    .query("twinProfiles")
+    .withIndex("by_key", (q) => q.eq("key", TWIN_KEY))
+    .unique();
+  if (!existing) return { ok: false as const, reason: "no_twin" };
+
+  const { _id, _creationTime, ...stored } = existing;
+  void _creationTime;
+  await ctx.db.replace(_id, setWithdrawn(stored, withdrawn, Date.now()));
+  return { ok: true as const, withdrawn };
+}
+
+/**
+ * Operator only: take the public persona off the site (withdrawn: true) or put
+ * it back (withdrawn: false). While withdrawn, visitors get no twin text and a
+ * sync from Airtable keeps updating the stored copy without republishing it.
+ */
+export const setPublicPersonaWithdrawn = mutation({
+  args: { withdrawn: v.boolean() },
+  handler: async (ctx, args) => {
+    await requireAdmin(ctx);
+    return await applyWithdrawn(ctx, args.withdrawn);
+  },
+});
+
+/** Same, from the command line: npx convex run twin:_setPublicPersonaWithdrawn '{"withdrawn":true}' */
+export const _setPublicPersonaWithdrawn = internalMutation({
+  args: { withdrawn: v.boolean() },
+  handler: async (ctx, args) => await applyWithdrawn(ctx, args.withdrawn),
 });
 
 /**

@@ -293,6 +293,8 @@ export default defineSchema({
     status: v.optional(v.string()),
     publicPersona: v.string(),
     privateProfile: v.optional(v.string()),
+    // Set while the operator has withdrawn the public persona (twin.setPublicPersonaWithdrawn).
+    publicWithdrawnAt: v.optional(v.number()),
     syncedAt: v.number(),
     source: v.union(v.literal("seed"), v.literal("airtable")),
   }).index("by_key", ["key"]),

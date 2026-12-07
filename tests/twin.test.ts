@@ -4,6 +4,10 @@ import {
   MAX_PUBLIC_PERSONA_CHARS,
   TWIN_FIELD_IDS,
   mapAirtableTwin,
+  mergeTwinUpdate,
+  publicPersonaOf,
+  setWithdrawn,
+  type StoredTwin,
 } from "@/convex/lib/twinMap";
 import { buildSystemPrompt, buildTwinBlock } from "@/lib/chat/agent-config";
 
@@ -77,5 +81,49 @@ describe("buildSystemPrompt", () => {
     expect(withTwin).toContain("PUBLIC-VOICE");
     expect(withTwin).not.toContain("PRIVATE-PROFILE");
     expect(withTwin.indexOf("DIGITAL TWIN")).toBeLessThan(withTwin.indexOf("Audience mode: basic"));
+  });
+});
+
+describe("public persona withdrawal (M-0560)", () => {
+  const NOW = 1_000;
+
+  function publish(text: string, existing?: StoredTwin | null, now = NOW) {
+    return mergeTwinUpdate(existing ?? null, { publicPersona: text, source: "airtable" }, now);
+  }
+
+  it("publish -> withdraw -> the public query returns nothing", () => {
+    const published = publish("APPROVED-WORDING");
+    expect(publicPersonaOf(published)).toBe("APPROVED-WORDING");
+
+    const withdrawn = setWithdrawn(published, true, NOW + 1);
+    expect(withdrawn.publicWithdrawnAt).toBe(NOW + 1);
+    expect(publicPersonaOf(withdrawn)).toBeNull();
+  });
+
+  it("a later sync does not quietly republish withdrawn wording", () => {
+    const withdrawn = setWithdrawn(publish("OLD-WORDING"), true, NOW + 1);
+    const synced = publish("NEW-WORDING", withdrawn, NOW + 2);
+    expect(synced.publicPersona).toBe("NEW-WORDING");
+    expect(synced.publicWithdrawnAt).toBe(NOW + 1);
+    expect(publicPersonaOf(synced)).toBeNull();
+  });
+
+  it("republishing shows the latest stored wording again", () => {
+    const withdrawn = setWithdrawn(publish("OLD-WORDING"), true, NOW + 1);
+    const synced = publish("NEW-WORDING", withdrawn, NOW + 2);
+    const republished = setWithdrawn(synced, false, NOW + 3);
+    expect(republished.publicWithdrawnAt).toBeUndefined();
+    expect(publicPersonaOf(republished)).toBe("NEW-WORDING");
+  });
+
+  it("an empty or failed read keeps the last good copy (transient failure)", () => {
+    const published = publish("GOOD-WORDING");
+    const afterEmpty = mergeTwinUpdate(published, { publicPersona: "", source: "airtable" }, NOW + 5);
+    expect(publicPersonaOf(afterEmpty)).toBe("GOOD-WORDING");
+  });
+
+  it("nothing is public before anything is stored, or when the text is blank", () => {
+    expect(publicPersonaOf(null)).toBeNull();
+    expect(publicPersonaOf({ ...publish("x"), publicPersona: "   " })).toBeNull();
   });
 });
