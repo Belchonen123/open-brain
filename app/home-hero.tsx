@@ -23,8 +23,10 @@ import {
   Workflow,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useQuery } from "convex/react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { api } from "@/convex/_generated/api";
 import { CHAT_MODEL_LABEL } from "@/lib/chat/model-config";
 
 import { caseStudies } from "@/lib/case-studies";
@@ -826,6 +828,15 @@ function IntroPanel({ focusChat }: { focusChat: () => void }) {
 }
 
 function InferenceStatsCard() {
+  // Shows whether the chat's voice is coming from Ben's digital twin record.
+  const twin = useQuery(api.twin.getTwinStatus, {});
+  const twinLabel =
+    twin === undefined
+      ? "Checking…"
+      : twin
+        ? `Ben's digital twin · synced ${new Date(twin.syncedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+        : "Built-in persona";
+
   return (
     <div className="flex flex-col gap-6 rounded-2xl border border-border bg-card p-5 shadow-sm md:flex-row">
       <div className="flex-1 space-y-3">
@@ -839,6 +850,7 @@ function InferenceStatsCard() {
           ["Chat model", CHAT_MODEL_LABEL],
           ["Embedding", "text-embedding-3-large · 1024 dims"],
           ["Vector store", "Convex vector search"],
+          ["Voice", twinLabel],
         ].map(([label, value], index, arr) => (
           <div
             key={label}

@@ -29,11 +29,13 @@ import type * as lib_adminEmails from "../lib/adminEmails.js";
 import type * as lib_audit from "../lib/audit.js";
 import type * as lib_auth from "../lib/auth.js";
 import type * as lib_queryExpansion from "../lib/queryExpansion.js";
+import type * as lib_twinMap from "../lib/twinMap.js";
 import type * as migrations from "../migrations.js";
 import type * as notifications from "../notifications.js";
 import type * as pendingWrites from "../pendingWrites.js";
 import type * as retrieval from "../retrieval.js";
 import type * as seed from "../seed.js";
+import type * as twin from "../twin.js";
 
 import type {
   ApiFromModules,
@@ -63,11 +65,13 @@ declare const fullApi: ApiFromModules<{
   "lib/audit": typeof lib_audit;
   "lib/auth": typeof lib_auth;
   "lib/queryExpansion": typeof lib_queryExpansion;
+  "lib/twinMap": typeof lib_twinMap;
   migrations: typeof migrations;
   notifications: typeof notifications;
   pendingWrites: typeof pendingWrites;
   retrieval: typeof retrieval;
   seed: typeof seed;
+  twin: typeof twin;
 }>;
 
 /**

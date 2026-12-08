@@ -21,6 +21,7 @@ Open Brain makes the retrieval layer visible and gives the conversation somewher
 - **Lead capture.** When a visitor shares a name, organization or budget, the model calls a tool that fills a lead record. Leads are scored and hot ones alert the operator.
 - **Operator mode.** Signed in, the same chat can search the CRM. Any change it wants to make is *proposed*, shown as a card, and applied only after a person confirms. Every change is written to an audit log.
 - **Voice input** in browsers that support speech recognition.
+- **A voice that comes from a record, not a prompt file.** The assistant's way of thinking and talking is read from Ben's "digital twin" record in Airtable. One field of that record is written to be public and is the only part visitors' chats use; the rest of the record is loaded only for the signed-in operator. No twin text is stored in this repository.
 
 ## How it works
 

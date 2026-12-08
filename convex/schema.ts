@@ -284,4 +284,18 @@ export default defineSchema({
       searchField: "title",
       filterFields: ["category", "sourceSlug"],
     }),
+  // Ben's digital twin, synced from Airtable (see convex/twin.ts).
+  // publicPersona is the only part the public chat may read.
+  twinProfiles: defineTable({
+    key: v.string(),
+    airtableRecordId: v.string(),
+    name: v.string(),
+    status: v.optional(v.string()),
+    publicPersona: v.string(),
+    privateProfile: v.optional(v.string()),
+    // Set while the operator has withdrawn the public persona (twin.setPublicPersonaWithdrawn).
+    publicWithdrawnAt: v.optional(v.number()),
+    syncedAt: v.number(),
+    source: v.union(v.literal("seed"), v.literal("airtable")),
+  }).index("by_key", ["key"]),
 });

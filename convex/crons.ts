@@ -60,4 +60,13 @@ crons.interval(
   { priority: "P4" },
 );
 
+// Ben's digital twin: re-read the Airtable record so edits there reach the
+// chat. Skips quietly until AIRTABLE_TOKEN is set on the deployment.
+crons.interval(
+  "sync digital twin from Airtable",
+  { minutes: 30 },
+  internal.twin.syncFromAirtable,
+  {},
+);
+
 export default crons;
